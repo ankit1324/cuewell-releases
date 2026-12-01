@@ -4,6 +4,7 @@ Downloads and the update feed for **Cuewell**, an AI interview practice and prep
 
 **Website:** https://cuewell.chaudharyankit.in
 **Latest version:** [Releases](https://github.com/ankit1324/cuewell-releases/releases/latest)
+**Status:** [![uptime](https://github.com/ankit1324/cuewell-releases/actions/workflows/uptime.yml/badge.svg)](https://github.com/ankit1324/cuewell-releases/actions/workflows/uptime.yml)
 
 | System | File |
 |---|---|

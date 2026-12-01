@@ -1,0 +1,31 @@
+# Hourly uptime check for the website, the Supabase project and the latest
+# release download. The pricing check queries the database, which also keeps
+# the Supabase free-plan project from pausing after 7 days without activity.
+# A failed run makes GitHub email the person who last edited the schedule.
+name: Uptime
+
+on:
+  schedule:
+    - cron: '17 * * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: uptime
+  cancel-in-progress: false
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          sparse-checkout: .github/scripts
+      - name: Run uptime checks
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: bash .github/scripts/uptime.sh
