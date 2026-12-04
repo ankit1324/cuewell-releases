@@ -1,0 +1,1088 @@
+name: Build & Release
+
+# The release build of Cuewell, run in the PUBLIC repository
+# ankit1324/cuewell-releases, where Actions minutes are free (in the private
+# source repository every minute is billed, and a macOS minute counts as 10).
+#
+# The source of this file is .github/public/build-release.yml in the private
+# repository ankit1324/cuewell. It is deployed by copying it, unchanged, to
+# .github/workflows/build-release.yml on the main branch of
+# ankit1324/cuewell-releases. The copy must be identical, byte for byte: the
+# private release workflow compares the two before it starts a build, and
+# refuses to start one while they differ (README > Releases).
+#
+# It runs only when started on purpose: a pushed tag in the private
+# repository passes the Test workflow there and then sends the
+# repository_dispatch event build-release with { tag, sha }; or someone with
+# write access here runs it by hand (Run workflow) with the same two values,
+# to retry a release. There is no pull_request, push or other trigger, so a
+# fork's pull request can never run it with this repository's secrets. Both
+# triggers build the commit and publish the release here, marked latest:
+# installed apps check this repository for updates, and the website links to
+# its files. The tag and commit are read only through `env:` and checked in
+# the first job; later jobs take them from its outputs.
+#
+# Secrets (in this repository): SOURCE_TOKEN, a fine-grained token with
+# Contents: read on ankit1324/cuewell only, to check out the source;
+# MAC_SELF_SIGN_P12 and MAC_SELF_SIGN_PASSWORD, to sign the macOS builds
+# (README > Signing macOS builds). Publishing uses only each job's own
+# GITHUB_TOKEN, which expires when the job ends.
+#
+# A free plan has 500 MB of Actions artifact storage, while one release is
+# about 1 GB, so the installers go from the builds to the release through the
+# Actions cache (10 GB per repository). Each job on that path is in its own
+# trust zone:
+#
+# 1. build: untrusted, read-only. It runs `npm ci` and npm and
+#    electron-builder scripts, so a malicious dependency could run any code
+#    here: leave a background process, change PATH or BASH_ENV, and write its
+#    cache entry any way it likes. This job's GITHUB_TOKEN is read-only, so it
+#    cannot push to main or touch a release. It saves its installers as the
+#    cache entry cuewell-release-<run id>-<mac|win|linux>, which needs no
+#    token permission (the runner has its own cache token). SOURCE_TOKEN is
+#    given to its checkout step only, a plain `git fetch` with no post step,
+#    but code from a dependency can reach a job's secrets in other ways (the
+#    runner's own files and memory). So SOURCE_TOKEN must be read-only, on
+#    ankit1324/cuewell only, with a short expiry: it can read the whole
+#    private repository, not only the commit this job builds.
+#
+# 2. stage: extracts the untrusted cache entry, holds a short-lived token, and
+#    is hardened. actions/cache unpacks with `tar -P`, which allows absolute
+#    paths and `../`, so a crafted entry can overwrite any file the runner user
+#    can write: the code of the next action, ~/.local/bin (ahead of /usr/bin in
+#    PATH), ~/.config/gh, and so on. Whatever ran next would run the
+#    attacker's code, and could read that step's tokens from /proc. So each
+#    stage job (one per OS) restores one entry and then runs only bash scripts
+#    from root-owned paths, with no profile or rc files, PATH=/usr/bin:/bin, a
+#    fresh HOME and gh config folder, and a /usr/bin/gh checked to be root's.
+#    They check that release-out/ holds only plain files named like this OS's
+#    installers for this tag's version, then upload them to the draft release
+#    with the job's own GITHUB_TOKEN (contents: write), which expires when the
+#    job ends. This narrows what a crafted entry can do, but cannot rule out
+#    that it changes the runner program itself; that is why the only token
+#    here is that GITHUB_TOKEN, and no secret reaches this job.
+#
+# 3. release: never extracts anything a build made. It has no cache step at
+#    all and runs no npm. It downloads the installers from the draft over the
+#    API as plain files, adds the checksums, publishes the draft in place,
+#    marked latest, and deletes the cache entries. Then the site job rebuilds
+#    the website onto this repository's gh-pages branch.
+#
+# Before the builds, the prepare job checks the tag and commit, refuses a tag
+# that already has a published release here, and creates (or reuses) the
+# draft. It runs no npm and no action. A draft is visible only to people with
+# write access to this repository; users, the website and the app's update
+# check see only published releases.
+#
+# The cache keys include the run id: each run gets its own entries, so a
+# release never picks up the files of another run or tag. A rerun keeps the
+# run id, and a build saves as its last step, after all its checks, so a
+# failed build saved nothing and its rerun saves its own entry under the same
+# key. (A cache entry cannot be overwritten: rerunning a build that already
+# saved only warns, and stage uses the entry it saved first.)
+
+on:
+  repository_dispatch:
+    types: [build-release]
+  # To retry a release by hand: the same tag and commit the private release
+  # workflow sent.
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Version tag in ankit1324/cuewell, like v1.2.3
+        required: true
+        type: string
+      sha:
+        description: Full commit SHA the tag points to in ankit1324/cuewell
+        required: true
+        type: string
+
+# One run per tag at a time: two runs for one tag would share the draft
+# release, and each would publish the other's files.
+concurrency:
+  group: release-${{ github.event.client_payload.tag || inputs.tag }}
+  cancel-in-progress: false
+
+# Read-only by default. Only jobs that run no npm can write: prepare and
+# stage to the draft release, release to publish it and to delete the cache
+# entries, and site to push gh-pages and ask Pages to build it.
+permissions:
+  contents: read
+
+jobs:
+  # Checks the tag and commit, then creates (or reuses) the draft release the
+  # stage jobs upload the installers to; see the top of the file. It runs no
+  # npm and no action: one script.
+  prepare:
+    name: Create draft release
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    outputs:
+      tag: ${{ steps.prepare.outputs.tag }}
+      sha: ${{ steps.prepare.outputs.sha }}
+    steps:
+      # Only the workflow on main runs a release: repository_dispatch always
+      # runs it from main, and a run by hand must choose main too, so a stale
+      # or unreviewed copy on another branch never publishes.
+      # The tag does not exist here until the release is published, so the
+      # draft targets main (no --verify-tag), as the published releases did.
+      # The releases list includes drafts (with this job's token); the tag
+      # endpoint does not.
+      - name: Check the tag and create or reuse the draft release
+        id: prepare
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          TAG: ${{ github.event.client_payload.tag || inputs.tag }}
+          SHA: ${{ github.event.client_payload.sha || inputs.sha }}
+          REF: ${{ github.ref }}
+        run: |
+          if [ "$REF" != refs/heads/main ]; then
+            printf '::error::This workflow runs from %q, not main. Run it from main (Use workflow from: main).\n' "$REF"
+            exit 1
+          fi
+          tag_re='^v[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$'
+          if ! [[ $TAG =~ $tag_re ]]; then
+            printf '::error::Tag %q is not a version like v1.2.3\n' "$TAG"
+            exit 1
+          fi
+          if ! [[ $SHA =~ ^[0-9a-f]{40}$ ]]; then
+            printf '::error::Commit %q is not a full 40-character SHA\n' "$SHA"
+            exit 1
+          fi
+          # One line per release with this tag: "true" for a draft, "false"
+          # for a published one.
+          states=$(gh api --paginate "repos/$REPO/releases?per_page=100" --jq ".[] | select(.tag_name == \"$TAG\") | .draft")
+          if grep -qx false <<<"$states"; then
+            echo "::error::$REPO already has a published release $TAG. A published release is never changed: tag a new version instead."
+            exit 1
+          fi
+          drafts=$(grep -cx true <<<"$states" || true)
+          if [ "$drafts" -gt 1 ]; then
+            echo "::error::$REPO has $drafts draft releases for $TAG. Delete all but one, then re-run this workflow."
+            exit 1
+          elif [ "$drafts" -eq 1 ]; then
+            # Files left by an earlier run of this tag would be published with
+            # this run's, so the draft starts empty; the stage jobs upload all
+            # of them again.
+            assets=$(gh api --paginate "repos/$REPO/releases?per_page=100" --jq ".[] | select(.tag_name == \"$TAG\" and .draft) | (.assets // [])[].id")
+            removed=0
+            for id in $assets; do
+              if ! [[ $id =~ ^[0-9]+$ ]]; then
+                echo "::error::Unexpected asset id: $id"
+                exit 1
+              fi
+              gh api -X DELETE "repos/$REPO/releases/assets/$id" > /dev/null
+              removed=$((removed + 1))
+            done
+            echo "Reusing the draft release $TAG in $REPO, after removing its $removed files"
+          else
+            gh release create "$TAG" --repo "$REPO" --draft --target main --title "Cuewell $TAG" \
+              --notes "Draft: the stage jobs upload the installers here, and the release job publishes this release."
+            echo "Created the draft release $TAG in $REPO"
+          fi
+          {
+            echo "tag=$TAG"
+            echo "sha=$SHA"
+          } >> "$GITHUB_OUTPUT"
+
+  build:
+    name: Build (${{ matrix.name }})
+    needs: prepare
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
+    # Read-only: this job runs npm (see the top of the file). Saving the
+    # release files to the cache needs no token permission.
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          # whisper_platform: the vendor/whisper/<platform>-<arch> folders
+          # scripts/fetch-whisper-cpp.js fills for this runner's targets.
+          # artifact_glob: this OS's release files, saved to the cache; the
+          # stage and release jobs keep the same patterns.
+          - name: macOS
+            os: macos-latest
+            script: mac
+            whisper_platform: darwin
+            artifact_glob: |
+              dist/Cuewell-*-mac-*.dmg
+              dist/Cuewell-*-mac-*.zip
+          - name: Windows
+            os: windows-latest
+            script: win
+            whisper_platform: win32
+            artifact_glob: |
+              dist/Cuewell-*-win-*-setup.exe
+              dist/Cuewell-*-win-*-portable.exe
+          - name: Linux
+            # 22.04, not ubuntu-latest: the libgomp.so.1 bundled with
+            # whisper-server is copied from the runner. 24.04's needs glibc
+            # 2.38, which would stop voice working on Ubuntu 22.04 and Debian
+            # 12; 22.04's needs no more than whisper.cpp itself (2.34). The
+            # fetch script refuses a libgomp that raises the glibc floor.
+            os: ubuntu-22.04
+            script: linux
+            whisper_platform: linux
+            artifact_glob: |
+              dist/Cuewell-*-linux-*.AppImage
+              dist/Cuewell-*-linux-*.deb
+
+    steps:
+      # Secrets cannot be tested in `if:`; this reads only whether it is set.
+      - name: Check SOURCE_TOKEN is set
+        shell: bash
+        env:
+          HAS_SOURCE_TOKEN: ${{ secrets.SOURCE_TOKEN != '' }}
+        run: |
+          if [ "$HAS_SOURCE_TOKEN" != "true" ]; then
+            echo "::error::SOURCE_TOKEN is not set. Add a fine-grained token with Contents: read on ankit1324/cuewell only as a secret of this repository (README > Releases)."
+            exit 1
+          fi
+
+      # The source is private. This is a plain `git fetch`, not
+      # actions/checkout: an action's post step runs after npm and gets the
+      # action's inputs again, token included. Here SOURCE_TOKEN is in this
+      # step's environment only, reaches git through GIT_CONFIG_* variables
+      # (not argv, not .git/config) and is gone before npm runs. Code from a
+      # dependency can still reach a job's secrets in other ways; see the top
+      # of the file.
+      - name: Checkout
+        id: checkout
+        shell: bash
+        env:
+          SHA: ${{ needs.prepare.outputs.sha }}
+          SOURCE_TOKEN: ${{ secrets.SOURCE_TOKEN }}
+        run: |
+          set -euo pipefail
+          if ! printf '%s' "$SHA" | grep -Eq '^[0-9a-f]{40}$'; then
+            echo "::error::Bad commit SHA: $SHA"
+            exit 1
+          fi
+          AUTH="$(printf 'x-access-token:%s' "$SOURCE_TOKEN" | base64 | tr -d '\r\n')"
+          echo "::add-mask::$AUTH"
+          git init -q .
+          git remote add origin https://github.com/ankit1324/cuewell.git
+          GIT_CONFIG_COUNT=1 \
+            GIT_CONFIG_KEY_0='http.https://github.com/.extraheader' \
+            GIT_CONFIG_VALUE_0="AUTHORIZATION: basic $AUTH" \
+            git fetch -q --no-tags --depth 1 origin "$SHA"
+          git checkout -q --detach FETCH_HEAD
+          test "$(git rev-parse HEAD)" = "$SHA"
+          # Nothing that holds the token may stay on disk.
+          if git config --list --show-origin | grep -qi extraheader; then
+            echo "::error::A credential was left in git config."
+            exit 1
+          fi
+
+      - name: Explain a failed checkout
+        if: failure() && steps.checkout.outcome == 'failure'
+        shell: bash
+        env:
+          SHA: ${{ needs.prepare.outputs.sha }}
+        run: |
+          echo "::error::Could not check out ankit1324/cuewell at $SHA with SOURCE_TOKEN. Check that the secret is a fine-grained token with Contents: read on ankit1324/cuewell that has not expired, and that the commit exists there."
+          exit 1
+
+      - name: Setup Node.js
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          # package.json requires Node 22.12 or newer; '22' is the latest 22.x.
+          node-version: '22'
+          cache: 'npm'
+
+      - name: Install dependencies
+        run: npm ci
+
+      # electron-builder names artifacts after package.json's version
+      # (Cuewell-1.0.0-win-x64-setup.exe). Match it to the tag (v1.2.3) so
+      # artifact names agree with the release. `npm pkg set` does not touch git.
+      - name: Sync package.json version from tag
+        shell: bash
+        env:
+          TAG: ${{ needs.prepare.outputs.tag }}
+        run: |
+          VERSION="${TAG#v}"
+          if ! printf '%s' "$VERSION" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$'; then
+            echo "::error::Tag $TAG is not a version like v1.2.3"
+            exit 1
+          fi
+          CURRENT=$(node -p "require('./package.json').version")
+          echo "Tag version: $VERSION, package.json version: $CURRENT"
+          if [ "$VERSION" != "$CURRENT" ]; then
+            npm pkg set "version=$VERSION"
+          fi
+
+      # --require-runtime: fail instead of shipping a Windows build without the
+      # Visual C++ runtime DLLs or a Linux build without libgomp. --force:
+      # every run publishes a release, so nothing is restored from a cache:
+      # macOS builds whisper-server from the pinned source tarball, and the
+      # Windows and Linux assets are re-checked against the SHA-256 pinned in
+      # the script.
+      - name: Fetch whisper.cpp
+        shell: bash
+        run: node scripts/fetch-whisper-cpp.js --platform ${{ matrix.whisper_platform }} --all-arches --require-runtime --force
+
+      # macOS keeps an app's Screen Recording and Microphone permissions only
+      # while its designated requirement stays the same. An ad-hoc
+      # signature's requirement is its cdhash, which every build changes, so
+      # each update lost them. Signed with one certificate, the requirement
+      # is `identifier "com.ankitchaudhary.cuewell" and certificate leaf =
+      # H"<SHA-1>"` in every release. scripts/make-self-signed-cert.sh makes
+      # the certificate once; README > Signing macOS builds.
+      #
+      # The secrets reach this step only (not the build, which runs npm
+      # scripts). Secrets cannot be tested in `if:`, so the script checks
+      # them: without MAC_SELF_SIGN_P12 the build stays ad-hoc signed, as
+      # before, and the run shows a warning.
+      - name: Import macOS signing certificate
+        id: mac-sign
+        if: matrix.whisper_platform == 'darwin'
+        shell: bash
+        env:
+          MAC_SELF_SIGN_P12: ${{ secrets.MAC_SELF_SIGN_P12 }}
+          MAC_SELF_SIGN_PASSWORD: ${{ secrets.MAC_SELF_SIGN_PASSWORD }}
+          IDENTITY: Cuewell Self-Signed
+        run: |
+          if [ -z "$MAC_SELF_SIGN_P12" ]; then
+            echo "::warning::MAC_SELF_SIGN_P12 is not set, so the macOS build is ad-hoc signed and users lose the Screen Recording permission with every update. See README > Signing macOS builds."
+            echo "signed=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          keychain="$RUNNER_TEMP/cuewell-signing.keychain-db"
+          p12="$RUNNER_TEMP/cuewell-signing.p12"
+          cert="$RUNNER_TEMP/cuewell-signing.cer.pem"
+          keychain_password=$(openssl rand -hex 24)
+          printf '%s' "$MAC_SELF_SIGN_P12" | tr -d '[:space:]' | base64 --decode > "$p12"
+          security create-keychain -p "$keychain_password" "$keychain"
+          # No auto-lock while the build runs.
+          security set-keychain-settings "$keychain"
+          security unlock-keychain -p "$keychain_password" "$keychain"
+          security import "$p12" -k "$keychain" -P "$MAC_SELF_SIGN_PASSWORD" -T /usr/bin/codesign
+          rm -f "$p12"
+          # Lets codesign use the key without a (headless, so hanging) prompt.
+          security set-key-partition-list -S apple-tool:,apple: -s -k "$keychain_password" "$keychain" > /dev/null
+          security list-keychains -d user -s "$keychain" $(security list-keychains -d user | tr -d '"')
+          security find-certificate -c "$IDENTITY" -p "$keychain" > "$cert"
+          sha1=$(security find-certificate -c "$IDENTITY" -Z "$keychain" | awk '/SHA-1 hash:/ { print $3 }')
+          if [ -z "$sha1" ]; then
+            echo "::error::MAC_SELF_SIGN_P12 holds no certificate named \"$IDENTITY\""
+            exit 1
+          fi
+          # The key must sit next to the certificate. `find-identity` without -v
+          # lists identities whether or not they are trusted: a self-signed
+          # certificate is never trusted on the runner, and does not need to
+          # be. codesign signs with it by its SHA-1 (scripts/sign-mac.js, the
+          # afterSign hook), and macOS checks the requirement's certificate
+          # hash, not trust. (Trusting it needs an authorizationdb change that
+          # GitHub's macOS runners refuse.)
+          # Captured first: under pipefail, `grep -q` exiting at the first match
+          # can SIGPIPE the writer and fail the pipeline although it matched.
+          identities="$(security find-identity -p codesigning "$keychain")"
+          if ! grep -qF "$sha1" <<<"$identities"; then
+            echo "$identities"
+            echo "::error::MAC_SELF_SIGN_P12 has no private key for \"$IDENTITY\""
+            exit 1
+          fi
+          # electron-builder itself signs ad-hoc (no identity); the afterSign
+          # hook re-signs the app with this certificate before the dmg and zip
+          # are made.
+          echo "MAC_SIGN_SHA1=$sha1" >> "$GITHUB_ENV"
+          echo "MAC_SIGN_KEYCHAIN=$keychain" >> "$GITHUB_ENV"
+          echo "cert_sha1=$sha1" >> "$GITHUB_OUTPUT"
+          echo "signed=true" >> "$GITHUB_OUTPUT"
+          echo "Signing macOS builds as \"$IDENTITY\" (SHA-1 $sha1)"
+
+      # Hardened runtime stays off (package.json mac.hardenedRuntime): it is
+      # needed only for notarization, which a self-signed build cannot get,
+      # and it would block the microphone without extra entitlements.
+      - name: Build
+        shell: bash
+        env:
+          # Intentionally do NOT set CSC_LINK / WIN_CSC_LINK etc.
+          # electron-builder treats empty strings as "set but invalid"
+          # and tries to resolve them as certificate paths, producing
+          # "Env WIN_CSC_LINK is not correct" errors. macOS builds are
+          # re-signed by scripts/sign-mac.js (afterSign) when the import step
+          # set MAC_SIGN_SHA1 and MAC_SIGN_KEYCHAIN.
+          CSC_IDENTITY_AUTO_DISCOVERY: 'false'
+        run: npm run build:${{ matrix.script }} -- --publish never
+
+      - name: Remove macOS signing keychain
+        if: always() && matrix.whisper_platform == 'darwin'
+        shell: bash
+        run: |
+          keychain="$RUNNER_TEMP/cuewell-signing.keychain-db"
+          if [ -f "$keychain" ]; then security delete-keychain "$keychain" || true; fi
+          rm -f "$RUNNER_TEMP/cuewell-signing.p12" "$RUNNER_TEMP/cuewell-signing.cer.pem"
+
+      - name: List build output
+        shell: bash
+        run: ls -la dist
+
+      # package.json build.files keeps tests, Supabase CLI state, the website
+      # and signing scripts out of the app (test/package-files.test.js checks
+      # the patterns); this checks the app.asar each build made.
+      - name: Check packaged app contents
+        shell: bash
+        run: |
+          count=0
+          while IFS= read -r asar; do
+            count=$((count + 1))
+            npx --yes @electron/asar@3.4.1 list "$asar" > asar-list.txt
+            # Windows lists paths with backslashes.
+            if grep -Ei '^[/\\](test|supabase|\.claude|website|\.github)[/\\]|make-self-signed-cert|\.p12(\.base64)?$' asar-list.txt > asar-dev.txt; then
+              cat asar-dev.txt
+              echo "::error::$asar contains dev-only files (listed above)"
+              exit 1
+            fi
+            echo "$asar: $(wc -l < asar-list.txt | tr -d ' ') entries, no dev-only files"
+          done < <(find dist -name app.asar -type f)
+          if [ "$count" -eq 0 ]; then
+            echo "::error::No app.asar in dist"
+            exit 1
+          fi
+          rm -f asar-list.txt asar-dev.txt
+
+      # Signed builds: each app and its whisper-server carry the
+      # certificate's requirement and pass a strict check. Ad-hoc builds
+      # (no secret) only get a warning.
+      - name: Verify macOS code signature
+        if: matrix.whisper_platform == 'darwin'
+        shell: bash
+        env:
+          SIGNED: ${{ steps.mac-sign.outputs.signed }}
+          CERT_SHA1: ${{ steps.mac-sign.outputs.cert_sha1 }}
+        run: |
+          sha1=$(printf '%s' "$CERT_SHA1" | tr 'A-F' 'a-f')
+          count=0
+          while IFS= read -r app; do
+            count=$((count + 1))
+            requirement=$(codesign -d -r- "$app" 2>&1 | sed -n 's/^designated => //p')
+            echo "$app: $requirement"
+            if [ "$SIGNED" != "true" ]; then
+              echo "::warning::$app is ad-hoc signed: Screen Recording permission will not survive the next update"
+              continue
+            fi
+            case "$requirement" in
+              "identifier \"com.ankitchaudhary.cuewell\" and certificate leaf = H\"$sha1\""|\
+              "identifier \"com.ankitchaudhary.cuewell\" and certificate root = H\"$sha1\"") ;;
+              *) echo "::error::$app is not signed with the certificate (SHA-1 $sha1)"; exit 1 ;;
+            esac
+            codesign --verify --deep --strict --verbose=2 "$app"
+            server="$app/Contents/Resources/whisper/whisper-server"
+            codesign --verify --strict "$server"
+            server_req="$(codesign -d -r- "$server" 2>&1)"
+            grep -qF "H\"$sha1\"" <<<"$server_req" \
+              || { echo "::error::$server is not signed with the certificate"; exit 1; }
+          done < <(find dist -maxdepth 2 -type d -name Cuewell.app)
+          if [ "$count" -eq 0 ]; then
+            echo "::error::No Cuewell.app in dist"
+            exit 1
+          fi
+
+      # The packaged app must contain whisper-server under resources/whisper
+      # and it must start. Output goes to a file: piping --help into head
+      # would end the step with SIGPIPE under pipefail.
+      - name: Verify bundled whisper-server (macOS)
+        if: matrix.whisper_platform == 'darwin'
+        shell: bash
+        run: |
+          for arch in arm64 x86_64; do
+            bin=""
+            while IFS= read -r candidate; do
+              if [ "$(lipo -archs "$candidate")" = "$arch" ]; then bin="$candidate"; break; fi
+            done < <(find dist -path '*/Cuewell.app/Contents/Resources/whisper/whisper-server' -type f)
+            if [ -z "$bin" ] || [ ! -x "$bin" ]; then
+              echo "::error::No executable $arch whisper-server in a packaged Cuewell.app"
+              exit 1
+            fi
+            echo "$arch: $bin"
+            otool -L "$bin"
+            if [ "$arch" = "x86_64" ]; then
+              if ! arch -x86_64 /usr/bin/true 2>/dev/null; then
+                echo "::warning::Rosetta is not available; checked the x64 binary's architecture only"
+                continue
+              fi
+              arch -x86_64 "$bin" --help > whisper-help.txt 2>&1
+            else
+              "$bin" --help > whisper-help.txt 2>&1
+            fi
+            grep -qi 'usage' whisper-help.txt || { cat whisper-help.txt; echo "::error::$bin --help failed"; exit 1; }
+          done
+          for zip in dist/Cuewell-*-mac-*.zip; do
+            unzip -Z1 "$zip" > zip-list.txt
+            grep -qx 'Cuewell.app/Contents/Resources/whisper/whisper-server' zip-list.txt \
+              || { echo "::error::$zip has no whisper-server"; exit 1; }
+          done
+          rm -f whisper-help.txt zip-list.txt
+
+      - name: Verify bundled whisper-server (Windows)
+        if: matrix.whisper_platform == 'win32'
+        shell: bash
+        run: |
+          dir=dist/win-unpacked/resources/whisper
+          for file in whisper-server.exe whisper.dll ggml.dll ggml-base.dll ggml-cpu-x64.dll \
+                      msvcp140.dll vcruntime140.dll vcruntime140_1.dll vcomp140.dll LICENSE; do
+            [ -f "$dir/$file" ] || { echo "::error::Missing $dir/$file"; exit 1; }
+          done
+          "$dir/whisper-server.exe" --help > whisper-help.txt 2>&1 || true
+          grep -qi 'usage' whisper-help.txt || { cat whisper-help.txt; echo "::error::whisper-server.exe --help failed"; exit 1; }
+          rm -f whisper-help.txt
+
+      - name: Verify bundled whisper-server (Linux)
+        if: matrix.whisper_platform == 'linux'
+        shell: bash
+        run: |
+          dir="$PWD/dist/linux-unpacked/resources/whisper"
+          [ -x "$dir/whisper-server" ] || { echo "::error::Missing $dir/whisper-server"; exit 1; }
+          [ -f "$dir/libgomp.so.1" ] || { echo "::error::Missing $dir/libgomp.so.1"; exit 1; }
+          LD_LIBRARY_PATH="$dir" "$dir/whisper-server" --help > whisper-help.txt 2>&1
+          grep -qi 'usage' whisper-help.txt || { cat whisper-help.txt; echo "::error::whisper-server --help failed"; exit 1; }
+          # The CPU backend must load the bundled libgomp, not the runner's.
+          gomp=$(ldd "$dir/libggml-cpu-x64.so" | grep libgomp || true)
+          echo "$gomp"
+          case "$gomp" in
+            *"=> $dir/libgomp.so.1 "*) ;;
+            *) echo "::error::libggml-cpu does not load the bundled libgomp"; exit 1 ;;
+          esac
+          # A clean Ubuntu 22.04 (no libgomp1, no build tools) must run it too.
+          docker run --rm -v "$dir":/w:ro ubuntu:22.04 \
+            sh -c 'LD_LIBRARY_PATH=/w /w/whisper-server --help' > whisper-help.txt 2>&1
+          grep -qi 'usage' whisper-help.txt || { cat whisper-help.txt; echo "::error::whisper-server does not run on a clean Ubuntu 22.04"; exit 1; }
+          for deb in dist/Cuewell-*-linux-*.deb; do
+            dpkg-deb -c "$deb" | grep -E '^-rwx.*/resources/whisper/whisper-server$' \
+              || { echo "::error::$deb has no executable whisper-server"; exit 1; }
+          done
+          rm -f whisper-help.txt
+
+      # Copies this OS's release files into release-out/ (flat), which the
+      # next step saves to the cache. Every pattern in artifact_glob must
+      # match, so a build that made only some of its files fails here, before
+      # it saves.
+      - name: Collect release files
+        shell: bash
+        env:
+          ARTIFACT_GLOB: ${{ matrix.artifact_glob }}
+        run: |
+          mkdir -p release-out
+          while IFS= read -r pattern; do
+            pattern="${pattern%$'\r'}"
+            [ -n "$pattern" ] || continue
+            if [ -z "$(find dist -maxdepth 1 -type f -path "$pattern")" ]; then
+              echo "::error::No file matches $pattern"
+              exit 1
+            fi
+            find dist -maxdepth 1 -type f -path "$pattern" -exec cp -v {} release-out/ \;
+          done <<<"$ARTIFACT_GLOB"
+          if [ -z "$(ls -A release-out)" ]; then
+            echo "::error::This build made none of its release files"
+            exit 1
+          fi
+          ls -la release-out
+
+      # Saves release-out/ as this run's cache entry for this OS (see the top
+      # of the file for why the cache and why the run id). The stage job
+      # restores it with the same path and key. enableCrossOsArchive lets the
+      # Linux stage job restore the entry the Windows build saves.
+      - name: Save release files to the cache
+        uses: actions/cache/save@5a3ec84eff668545956fd18022155c47e93e2684 # v4.2.3
+        with:
+          path: release-out
+          key: cuewell-release-${{ github.run_id }}-${{ matrix.script }}
+          enableCrossOsArchive: true
+
+  # Moves one build's installers from the cache to the draft release. The
+  # cache entry was made by a job that runs npm, so treat it as written by an
+  # attacker: actions/cache unpacks it with `tar -P`, which can overwrite any
+  # file the runner user can write (the next action's code, ~/.local/bin,
+  # ~/.config/gh, ...). So after the restore, nothing runs that such a file
+  # could change:
+  # - the restore is the only action, and there is no checkout;
+  # - every later step is a `run:` script under /usr/bin/bash, root's, with
+  #   no profile or rc files, that first sets PATH=/usr/bin:/bin, unsets
+  #   BASH_ENV and ENV (bash reads BASH_ENV as it starts, but the step's
+  #   environment comes from the runner, which no file can change; the unset
+  #   keeps them from anything the script starts), points HOME and
+  #   GH_CONFIG_DIR at fresh folders, and calls each program by its full path;
+  # - /usr/bin/gh must be a real file owned by root and writable by no one
+  #   else before it gets the token;
+  # - release-out/ must be a real folder holding only plain files (no links,
+  #   no folders, no hard links to files elsewhere, which would upload those),
+  #   each named like one of this OS's installers for this tag's version.
+  # The token is this job's GITHUB_TOKEN, scoped to this repository and gone
+  # when the job ends; no secret reaches this job.
+  stage:
+    name: Stage (${{ matrix.script }})
+    needs: [prepare, build]
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    # contents: write only to upload to the draft release.
+    permissions:
+      contents: write
+    strategy:
+      fail-fast: false
+      matrix:
+        script: [mac, win, linux]
+    steps:
+      # The path and key must be exactly those of the build's save step, or
+      # the cache version differs and nothing is found; enableCrossOsArchive
+      # too, for the entry the Windows build saved. A missing entry fails the
+      # job instead of publishing a partial release.
+      - name: Restore the build's release files
+        uses: actions/cache/restore@5a3ec84eff668545956fd18022155c47e93e2684 # v4.2.3
+        with:
+          path: release-out
+          key: cuewell-release-${{ github.run_id }}-${{ matrix.script }}
+          enableCrossOsArchive: true
+          fail-on-cache-miss: true
+
+      # File names are printed with %q, so a crafted name cannot start a new
+      # log line (a workflow command).
+      - name: Check the restored files
+        shell: /usr/bin/bash --noprofile --norc -euo pipefail {0}
+        env:
+          TAG: ${{ needs.prepare.outputs.tag }}
+          SCRIPT: ${{ matrix.script }}
+        run: |
+          export PATH=/usr/bin:/bin
+          unset BASH_ENV ENV
+          GH_CONFIG_DIR=$(/usr/bin/mktemp -d)
+          HOME=$(/usr/bin/mktemp -d)
+          export GH_CONFIG_DIR HOME
+          tag_re='^v([0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?)$'
+          if ! [[ $TAG =~ $tag_re ]]; then
+            echo "::error::Tag $TAG is not a version like v1.2.3"
+            exit 1
+          fi
+          version=${BASH_REMATCH[1]}
+          case "$SCRIPT" in
+            mac) patterns=('*.dmg' '*.zip') ;;
+            win) patterns=('*-setup.exe' '*-portable.exe') ;;
+            linux) patterns=('*.deb' '*.AppImage') ;;
+            *) echo "::error::Unknown build $SCRIPT"; exit 1 ;;
+          esac
+          dir=release-out
+          if [ -L "$dir" ] || [ ! -d "$dir" ]; then
+            echo "::error::$dir is not a folder (or is a link), so nothing is uploaded"
+            exit 1
+          fi
+          if [ -n "$(/usr/bin/find "$dir" -mindepth 1 ! -type f -print -quit)" ]; then
+            echo "::error::$dir holds something other than plain files (a folder, link or device), so nothing is uploaded"
+            exit 1
+          fi
+          if [ -n "$(/usr/bin/find "$dir" -mindepth 1 -links +1 -print -quit)" ]; then
+            echo "::error::$dir holds a hard link, so nothing is uploaded"
+            exit 1
+          fi
+          name_re='^Cuewell-[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?-(mac|win|linux)-[A-Za-z0-9_.-]+$'
+          counts=(0 0)
+          while IFS= read -r -d '' path; do
+            name=${path#"$dir"/}
+            if ! [[ $name =~ $name_re ]] || [[ $name != "Cuewell-$version-$SCRIPT-"* ]]; then
+              printf '::error::%q is not a Cuewell %s file for %s, so nothing is uploaded\n' "$name" "$SCRIPT" "$TAG"
+              exit 1
+            fi
+            case "$SCRIPT:$name" in
+              mac:*.dmg | win:*-setup.exe | linux:*.deb) counts[0]=$((counts[0] + 1)) ;;
+              mac:*.zip | win:*-portable.exe | linux:*.AppImage) counts[1]=$((counts[1] + 1)) ;;
+              *)
+                printf '::error::%q is not one of the %s installers, so nothing is uploaded\n' "$name" "$SCRIPT"
+                exit 1 ;;
+            esac
+            printf 'Checked %q\n' "$name"
+          done < <(/usr/bin/find "$dir" -mindepth 1 -maxdepth 1 -print0)
+          for i in 0 1; do
+            if [ "${counts[i]}" -eq 0 ]; then
+              echo "::error::No restored file matches Cuewell-$version-$SCRIPT-${patterns[i]}"
+              exit 1
+            fi
+          done
+
+      - name: Upload to the draft release
+        shell: /usr/bin/bash --noprofile --norc -euo pipefail {0}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          TAG: ${{ needs.prepare.outputs.tag }}
+        run: |
+          export PATH=/usr/bin:/bin
+          unset BASH_ENV ENV
+          GH_CONFIG_DIR=$(/usr/bin/mktemp -d)
+          HOME=$(/usr/bin/mktemp -d)
+          export GH_CONFIG_DIR HOME
+          if [ -L /usr/bin/gh ] || [ ! -f /usr/bin/gh ]; then
+            echo "::error::/usr/bin/gh is missing or a link, so the token is not used"
+            exit 1
+          fi
+          owner=$(/usr/bin/stat -c %U /usr/bin/gh)
+          mode=$(/usr/bin/stat -c %a /usr/bin/gh)
+          if [ "$owner" != root ] || (( 8#$mode & 8#022 )); then
+            echo "::error::/usr/bin/gh is owned by $owner with mode $mode, not root's alone, so the token is not used"
+            exit 1
+          fi
+          tag_re='^v[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$'
+          if ! [[ $TAG =~ $tag_re ]]; then
+            echo "::error::Tag $TAG is not a version like v1.2.3"
+            exit 1
+          fi
+          # The previous step checked every name in release-out/.
+          files=(release-out/*)
+          /usr/bin/gh release upload "$TAG" "${files[@]}" --repo "$REPO" --clobber
+          echo "Uploaded ${#files[@]} files to the draft release $TAG in $REPO"
+
+  # Never extracts an archive a build made: it has no cache step, and
+  # downloads the installers from the draft over the API. It runs no npm and
+  # no repository script, and holds no secret but SOURCE_TOKEN, for the
+  # changelog's checkout; see the top of the file.
+  release:
+    name: Publish the release
+    needs: [prepare, build, stage]
+    # !cancelled(), not always(): a cancelled run must not publish.
+    if: >-
+      !cancelled() && needs.prepare.result == 'success'
+      && needs.build.result == 'success' && needs.stage.result == 'success'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    # contents: write to read and publish the draft; actions: write only to
+    # delete this run's cache entries.
+    permissions:
+      contents: write
+      actions: write
+    outputs:
+      # 'true' once the release is published.
+      public: ${{ steps.publish.outcome == 'success' }}
+    steps:
+      # The tag exists in the source repository (its push started the
+      # release), so its history gives the changelog.
+      - name: Checkout source (full history for changelog)
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          repository: ankit1324/cuewell
+          ref: ${{ needs.prepare.outputs.sha }}
+          token: ${{ secrets.SOURCE_TOKEN }}
+          fetch-depth: 0
+          fetch-tags: true
+          persist-credentials: false
+
+      # A run by hand names the tag and the commit separately; the release
+      # must be the commit the tag names in the source repository, which is
+      # the one the private workflow tested and the builds built.
+      - name: Check the tag names the built commit
+        shell: bash
+        env:
+          TAG: ${{ needs.prepare.outputs.tag }}
+          SHA: ${{ needs.prepare.outputs.sha }}
+        run: |
+          if ! printf '%s' "$TAG" | grep -Eqx 'v[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?'; then
+            echo "::error::Tag $TAG is not a version like v1.2.3"
+            exit 1
+          fi
+          if ! tagged=$(git rev-parse --verify --quiet "refs/tags/$TAG^{commit}"); then
+            echo "::error::ankit1324/cuewell has no tag $TAG, so nothing is published"
+            exit 1
+          fi
+          if [ "$tagged" != "$SHA" ]; then
+            echo "::error::Tag $TAG of ankit1324/cuewell is commit $tagged, not the commit built ($SHA), so nothing is published"
+            exit 1
+          fi
+          echo "Tag $TAG is commit $SHA"
+
+      - name: Generate commit changelog
+        id: changelog
+        shell: bash
+        env:
+          TAG: ${{ needs.prepare.outputs.tag }}
+          # Commit links point to the source repository, as before.
+          SOURCE_REPO: ankit1324/cuewell
+        run: |
+          CURRENT_TAG="${TAG}"
+          REPO_URL="https://github.com/${SOURCE_REPO}"
+
+          PREV_TAG=$(git describe --tags --abbrev=0 "${CURRENT_TAG}^" 2>/dev/null || true)
+          if [ -z "$PREV_TAG" ]; then
+            # On the first release there is no other tag: grep matches nothing
+            # and exits 1, which pipefail would turn into a failed step.
+            PREV_TAG=$( { git tag --sort=-creatordate | grep -vx "${CURRENT_TAG}" || true; } | while read -r t; do
+              if git merge-base --is-ancestor "$t" "${CURRENT_TAG}" 2>/dev/null; then echo "$t"; break; fi
+            done | head -1)
+          fi
+
+          if [ -z "$PREV_TAG" ]; then
+            RANGE=""
+            RANGE_LABEL="Initial release"
+          else
+            RANGE="${PREV_TAG}..${CURRENT_TAG}"
+            RANGE_LABEL="[\`${PREV_TAG}...${CURRENT_TAG}\`](${REPO_URL}/compare/${PREV_TAG}...${CURRENT_TAG})"
+          fi
+
+          COMMIT_COUNT=$(git rev-list --count ${RANGE:-HEAD})
+          echo "Changelog range: ${RANGE:-<all commits>} (${COMMIT_COUNT} commits)"
+
+          FS_CHAR="$(printf '\037')"
+          git log ${RANGE:-} --reverse --pretty=format:'%H%x1f%s' | awk -v FS="$FS_CHAR" -v repo="$REPO_URL" '
+            {
+              short=substr($1,1,7); subj=$2; low=tolower(subj); clean=subj;
+              sub(/^([Ff]eat|[Ff]ix|[Dd]ocs|[Cc]hore|[Rr]efactor|[Pp]erf|[Tt]est|[Bb]uild|[Cc]i|[Ss]tyle)(\([^)]*\))?!?:[ ]*/, "", clean);
+              line="- " clean " ([`" short "`](" repo "/commit/" $1 "))";
+              if (low ~ /^(feat|add|introduc|new )/) f[++nf]=line;
+              else if (low ~ /(^fix|bug|hotfix)/) x[++nx]=line;
+              else if (low ~ /^(improv|update|refactor|perf|polish|enhance|optimi)/) m[++ni]=line;
+              else if (low ~ /^(doc|readme)/) d[++nd]=line;
+              else o[++no]=line;
+            }
+            END {
+              if (nf) { print "### Features"; print ""; for(i=1;i<=nf;i++) print f[i]; print "" }
+              if (nx) { print "### Fixes"; print ""; for(i=1;i<=nx;i++) print x[i]; print "" }
+              if (ni) { print "### Improvements"; print ""; for(i=1;i<=ni;i++) print m[i]; print "" }
+              if (nd) { print "### Documentation"; print ""; for(i=1;i<=nd;i++) print d[i]; print "" }
+              if (no) { print "### Other Changes"; print ""; for(i=1;i<=no;i++) print o[i]; print "" }
+            }' > CHANGELOG_SECTION.md
+
+          {
+            echo "### Summary"
+            echo ""
+            if [ -n "$PREV_TAG" ]; then
+              echo "This release includes **${COMMIT_COUNT} commits** since ${PREV_TAG}."
+            else
+              echo "First release of Cuewell — **${COMMIT_COUNT} commits**."
+            fi
+            echo ""
+            cat CHANGELOG_SECTION.md
+          } > WHATS_CHANGED.md
+
+          # Write combined body to file (multiline-safe). The heredoc is quoted
+          # so backticks stay literal; __REPO_URL__ is filled in afterwards.
+          cat > RELEASE_BODY.md << 'BODY_EOF'
+          ## Installation
+
+          Download the file for your system:
+
+          | System | File | Notes |
+          |---|---|---|
+          | **Windows 10 or later (64-bit)** | `Cuewell-*-win-x64-setup.exe` | Installer. Installs for your account only (no admin needed) and adds Start menu and desktop shortcuts. |
+          | **Windows** | `Cuewell-*-win-x64-portable.exe` | Runs without installing. |
+          | **macOS 13 or later, Apple silicon** | `Cuewell-*-mac-arm64.dmg` | Drag Cuewell to Applications. |
+          | **macOS 13 or later, Intel** | `Cuewell-*-mac-x64.dmg` | Drag Cuewell to Applications. |
+          | **Debian, Ubuntu** | `Cuewell-*-linux-amd64.deb` | `sudo apt install ./Cuewell-*-linux-amd64.deb` |
+          | **Other Linux (64-bit)** | `Cuewell-*-linux-x86_64.AppImage` | `chmod +x` the file, then run it. |
+
+          These builds are **not notarized by Apple or signed with a Windows certificate**:
+
+          - **Windows:** SmartScreen shows "Windows protected your PC". Choose **More info**, then **Run anyway**.
+          - **macOS:** the first launch is blocked. Open **System Settings > Privacy & Security**, scroll down and choose **Open Anyway** for Cuewell. If macOS says the app is damaged, run `xattr -dr com.apple.quarantine /Applications/Cuewell.app` in Terminal, or run Cuewell from source with `./setup.sh`. If screenshots fail after an update, Cuewell shows how to allow Screen Recording again.
+          - **Linux:** privacy mode (hiding the windows from screen sharing) is not available.
+
+          ## First run
+
+          Cuewell opens a setup wizard on first launch. Choose an AI provider (Gemini, Claude, OpenAI, OpenRouter, Groq, DeepSeek or a local Ollama model), enter its key, and optionally set up voice input.
+
+          ## Local voice (offline)
+
+          Cuewell includes whisper.cpp, so local voice needs no Python. The setup wizard downloads a speech model once (about 190 MB, or 60 MB for the smaller one). On Linux, local voice needs glibc 2.34 or newer (Ubuntu 22.04, Debian 12, Fedora 35 or later), and voice input needs `arecord` (alsa-utils) or `sox`; the .deb installs it.
+
+          See the [README](__REPO_URL__#readme) for details.
+
+          ## Checksums
+
+          See `SHA256SUMS.txt` attached to this release.
+
+          BODY_EOF
+
+          {
+            echo ""
+            echo "## What's Changed"
+            echo ""
+            cat WHATS_CHANGED.md
+            echo ""
+            echo "**Full Changelog**: ${RANGE_LABEL}"
+          } >> RELEASE_BODY.md
+
+          sed -i "s#__REPO_URL__#${REPO_URL}#g" RELEASE_BODY.md
+
+          echo "=== Final release body ==="
+          cat RELEASE_BODY.md
+
+      # The stage jobs uploaded the installers to the draft release. Download
+      # them with this job's GITHUB_TOKEN, with the release patterns (so a
+      # SHA256SUMS.txt or anything else on the draft is left out), and check
+      # that each pattern matched and that only plain files arrived. The tag
+      # must have exactly one release here, the draft, so a release published
+      # meanwhile is never read or changed. The order below is the order on
+      # the release page.
+      - name: Download the draft release's files
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          TAG: ${{ needs.prepare.outputs.tag }}
+        run: |
+          if ! printf '%s' "$TAG" | grep -Eqx 'v[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?'; then
+            echo "::error::Tag $TAG is not a version like v1.2.3"
+            exit 1
+          fi
+          states=$(gh api --paginate "repos/$REPO/releases?per_page=100" --jq ".[] | select(.tag_name == \"$TAG\") | .draft")
+          if [ "$states" != "true" ]; then
+            echo "::error::$REPO does not have exactly one release $TAG, a draft, so nothing is downloaded"
+            exit 1
+          fi
+          mkdir -p release
+          patterns=('Cuewell-*-win-*-setup.exe' 'Cuewell-*-win-*-portable.exe'
+                    'Cuewell-*-mac-*.dmg' 'Cuewell-*-mac-*.zip'
+                    'Cuewell-*-linux-*.deb' 'Cuewell-*-linux-*.AppImage')
+          args=()
+          for pattern in "${patterns[@]}"; do args+=(--pattern "$pattern"); done
+          gh release download "$TAG" --repo "$REPO" --dir release --clobber "${args[@]}"
+          if [ -n "$(find release -mindepth 1 ! -type f -print -quit)" ]; then
+            echo "::error::The draft release $TAG in $REPO gave something other than plain files"
+            exit 1
+          fi
+          for pattern in "${patterns[@]}"; do
+            if [ -z "$(find release -maxdepth 1 -type f -name "$pattern")" ]; then
+              echo "::error::The draft release $TAG in $REPO has no file matching $pattern"
+              exit 1
+            fi
+          done
+          echo "--- Files selected for release ---"
+          ls -la release/
+
+      - name: Generate SHA256 checksums
+        working-directory: release
+        run: |
+          sha256sum * > SHA256SUMS.txt
+          cat SHA256SUMS.txt
+
+      - name: Upload the checksums to the draft release
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          TAG: ${{ needs.prepare.outputs.tag }}
+        run: |
+          if ! printf '%s' "$TAG" | grep -Eqx 'v[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?'; then
+            echo "::error::Tag $TAG is not a version like v1.2.3"
+            exit 1
+          fi
+          gh release upload "$TAG" release/SHA256SUMS.txt --repo "$REPO" --clobber
+
+      # Publishes the draft in place, which creates the tag on main here, and
+      # marks it latest: installed apps check this repository's latest
+      # release, and the website links to its files. Checked once more right
+      # before: `gh release edit` on a tag that also has a published release
+      # would change that one.
+      - name: Publish the draft release
+        id: publish
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ needs.prepare.outputs.tag }}
+        run: |
+          if ! printf '%s' "$TAG" | grep -Eqx 'v[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?'; then
+            echo "::error::Tag $TAG is not a version like v1.2.3"
+            exit 1
+          fi
+          states=$(gh api --paginate "repos/$GITHUB_REPOSITORY/releases?per_page=100" --jq ".[] | select(.tag_name == \"$TAG\") | .draft")
+          if [ "$states" != "true" ]; then
+            echo "::error::$GITHUB_REPOSITORY does not have exactly one release $TAG, a draft, so nothing is published"
+            exit 1
+          fi
+          gh release edit "$TAG" --repo "$GITHUB_REPOSITORY" --notes-file RELEASE_BODY.md --title "Cuewell $TAG" --draft=false --latest
+          draft=$(gh api "repos/$GITHUB_REPOSITORY/releases/tags/$TAG" --jq .draft)
+          latest=$(gh api "repos/$GITHUB_REPOSITORY/releases/latest" --jq .tag_name)
+          if [ "$draft" != "false" ]; then
+            echo "::error::Release $TAG in $GITHUB_REPOSITORY is not published after the edit"
+            exit 1
+          fi
+          if [ "$latest" != "$TAG" ]; then
+            echo "::error::Release $TAG in $GITHUB_REPOSITORY is published, but the latest release is $latest"
+            exit 1
+          fi
+          echo "Published $TAG in $GITHUB_REPOSITORY, marked latest"
+
+      # The installers are published now, so this run's cache entries are no
+      # longer needed: delete them so old releases do not fill the 10 GB
+      # cache. Uses this job's GITHUB_TOKEN (actions: write). Only cleanup,
+      # and unused entries expire after 7 days anyway, so a failure is a
+      # warning.
+      - name: Delete the release cache entries
+        if: steps.publish.outcome == 'success'
+        continue-on-error: true
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          RUN_ID: ${{ github.run_id }}
+        run: |
+          if ! printf '%s' "$RUN_ID" | grep -Eqx '[0-9]+'; then
+            echo "::error::Unexpected run id: $RUN_ID"
+            exit 1
+          fi
+          failed=0
+          for script in mac win linux; do
+            key="cuewell-release-$RUN_ID-$script"
+            if gh cache delete "$key" --repo "$REPO"; then
+              echo "Deleted the cache entry $key"
+            else
+              echo "::warning::Published, but could not delete the cache entry $key in $REPO. It expires after 7 days unused, or delete it under Actions > Caches."
+              failed=1
+            fi
+          done
+          exit "$failed"
+
+  # The website's download links name the files of one version. Rebuild it as
+  # soon as the release is out, so "latest" and the links agree. The same
+  # scripts as the source repository's pages.yml, from its default branch,
+  # with this job's GITHUB_TOKEN: it reads the latest release here and
+  # force-pushes the site to this repository's gh-pages branch only. No npm.
+  site:
+    name: Update website
+    needs: release
+    if: needs.release.outputs.public == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+      # Only to ask Pages to build: a push made with GITHUB_TOKEN may not
+      # start a Pages build on its own.
+      pages: write
+    concurrency:
+      group: website-gh-pages
+      cancel-in-progress: false
+    env:
+      RELEASES_REPO: ${{ github.repository }}
+      SITE_DOMAIN: cuewell.chaudharyankit.in
+    steps:
+      # The site always comes from the source repository's default branch.
+      - name: Checkout source
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          repository: ankit1324/cuewell
+          ref: main
+          token: ${{ secrets.SOURCE_TOKEN }}
+          persist-credentials: false
+
+      - name: Build site
+        id: site
+        env:
+          SITE_TOKEN: ${{ github.token }}
+        run: bash scripts/site-build.sh
+
+      - name: Push to gh-pages
+        env:
+          SITE_TOKEN: ${{ github.token }}
+          SITE_DIR: ${{ steps.site.outputs.dir }}
+          VERSION: ${{ steps.site.outputs.version }}
+        run: bash scripts/site-push.sh
+
+      - name: Request a Pages build
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if ! gh api -X POST "repos/$GITHUB_REPOSITORY/pages/builds" --silent; then
+            echo "::warning::Could not request a Pages build. The site is on gh-pages; Pages may still build it from the push. Check Settings > Pages."
+          fi
