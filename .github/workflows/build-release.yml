@@ -877,8 +877,11 @@ jobs:
         shell: bash
         env:
           TAG: ${{ needs.prepare.outputs.tag }}
-          # Commit links point to the source repository, as before.
+          # Commit links point to the source repository, as before (only in
+          # the commit-list fallback).
           SOURCE_REPO: ankit1324/cuewell
+          RELEASES_REPO: ${{ github.repository }}
+          SITE_URL: https://cuewell.chaudharyankit.in/
         run: |
           CURRENT_TAG="${TAG}"
           REPO_URL="https://github.com/${SOURCE_REPO}"
@@ -894,10 +897,8 @@ jobs:
 
           if [ -z "$PREV_TAG" ]; then
             RANGE=""
-            RANGE_LABEL="Initial release"
           else
             RANGE="${PREV_TAG}..${CURRENT_TAG}"
-            RANGE_LABEL="[\`${PREV_TAG}...${CURRENT_TAG}\`](${REPO_URL}/compare/${PREV_TAG}...${CURRENT_TAG})"
           fi
 
           COMMIT_COUNT=$(git rev-list --count ${RANGE:-HEAD})
@@ -925,11 +926,14 @@ jobs:
 
           # The release notes are this version's section of CHANGELOG.md,
           # without the "(#N)" numbers: they name pull requests of the private
-          # source repository, and here they would link to this one's. A
-          # version without a section gets the commit list, with a warning.
+          # source repository, and here they would link to this one's. Its
+          # "### Maintainers" part is about how Cuewell is built, not about
+          # the app, so users do not see it. A version without a section gets
+          # the commit list, with a warning.
           VERSION="${CURRENT_TAG#v}"
           NOTES_AWK='/^## / { if (on) exit; if ($0 == "## " v || index($0, "## " v " ") == 1) { on = 1; next } }
-          on { gsub(/ \(#[0-9]+(, #[0-9]+)*\)/, ""); print }'
+          on && /^### / { skip = ($0 == "### Maintainers") }
+          on && !skip { gsub(/ \(#[0-9]+(, #[0-9]+)*\)/, ""); print }'
           : > NOTES_SECTION.md
           if [ -f CHANGELOG.md ]; then
             awk -v v="$VERSION" "$NOTES_AWK" CHANGELOG.md | sed -e '/./,$!d' > NOTES_SECTION.md
@@ -953,7 +957,9 @@ jobs:
           fi
 
           # Write combined body to file (multiline-safe). The heredoc is quoted
-          # so backticks stay literal; __REPO_URL__ is filled in afterwards.
+          # so backticks stay literal; __SITE_URL__ is filled in afterwards.
+          # The source repository is private, so the body links only to the
+          # website and this repository's releases.
           cat > RELEASE_BODY.md << 'BODY_EOF'
           ## Installation
 
@@ -971,7 +977,7 @@ jobs:
           These builds are **not notarized by Apple or signed with a Windows certificate**:
 
           - **Windows:** SmartScreen shows "Windows protected your PC". Choose **More info**, then **Run anyway**.
-          - **macOS:** the first launch is blocked. Open **System Settings > Privacy & Security**, scroll down and choose **Open Anyway** for Cuewell. If macOS says the app is damaged, run `xattr -dr com.apple.quarantine /Applications/Cuewell.app` in Terminal, or run Cuewell from source with `./setup.sh`. If screenshots fail after an update, Cuewell shows how to allow Screen Recording again.
+          - **macOS:** the first launch is blocked. Open **System Settings > Privacy & Security**, scroll down and choose **Open Anyway** for Cuewell. If macOS says the app is damaged, run `xattr -dr com.apple.quarantine /Applications/Cuewell.app` in Terminal. If screenshots fail after an update, Cuewell shows how to allow Screen Recording again.
           - **Linux:** privacy mode (hiding the windows from screen sharing) is not available.
 
           ## First run
@@ -982,7 +988,7 @@ jobs:
 
           Cuewell includes whisper.cpp, so local voice needs no Python. The setup wizard downloads a speech model once (about 190 MB, or 60 MB for the smaller one). On Linux, local voice needs glibc 2.34 or newer (Ubuntu 22.04, Debian 12, Fedora 35 or later), and voice input needs `arecord` (alsa-utils) or `sox`; the .deb installs it.
 
-          See the [README](__REPO_URL__#readme) for details.
+          See the [website](__SITE_URL__) for features, pricing and help.
 
           ## Checksums
 
@@ -996,10 +1002,10 @@ jobs:
             echo ""
             cat WHATS_CHANGED.md
             echo ""
-            echo "**Full Changelog**: ${RANGE_LABEL}"
+            echo "**All releases**: https://github.com/${RELEASES_REPO}/releases"
           } >> RELEASE_BODY.md
 
-          sed -i "s#__REPO_URL__#${REPO_URL}#g" RELEASE_BODY.md
+          sed -i "s#__SITE_URL__#${SITE_URL}#g" RELEASE_BODY.md
 
           echo "=== Final release body ==="
           cat RELEASE_BODY.md
