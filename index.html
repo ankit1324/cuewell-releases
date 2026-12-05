@@ -1,0 +1,971 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <!-- Everything is local except the pack prices in #pricing, read from the
+       Cuewell credits server (cloud-config.js), and Cloudflare Web Analytics
+       (static.cloudflareinsights.com), which counts anonymous page views, with
+       no cookies, and reports them to cloudflareinsights.com. No inline scripts
+       or styles. -->
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' https://static.cloudflareinsights.com; style-src 'self'; img-src 'self' data:; font-src 'self'; media-src 'self'; connect-src https://cduxtfixdbhckroekjsl.supabase.co https://cloudflareinsights.com; object-src 'none'; frame-src 'none'; base-uri 'none'; form-action 'none'">
+  <title>Cuewell · Calm, complete answers in every interview round</title>
+  <meta name="description" content="Cuewell is a desktop copilot for interview practice. Ask by voice, screenshot or chat and get a streamed answer for coding, technical, system design, behavioral and HR questions. Sign in with your email for 10 free questions, then pay with credits.">
+  <meta name="author" content="Ankit Chaudhary">
+  <meta name="theme-color" content="#f6f1e7">
+  <meta name="color-scheme" content="light">
+  <!-- Hosted on GitHub Pages at the custom domain cuewell.chaudharyankit.in. -->
+  <link rel="canonical" href="https://cuewell.chaudharyankit.in/">
+  <link rel="icon" href="assets/favicon.svg" type="image/svg+xml">
+
+  <!-- Open Graph / Twitter. og:image and og:url are absolute URLs on the site.
+       assets/og.png is a 1200x630 export of assets/og.svg (social sites do not
+       render SVG previews); re-export it when og.svg changes. -->
+  <meta property="og:type" content="website">
+  <meta property="og:site_name" content="Cuewell">
+  <meta property="og:title" content="Cuewell · Calm, complete answers in every interview round">
+  <meta property="og:description" content="A desktop copilot for interview practice. Voice, screenshot or chat in; a streamed answer out, starting with one line you can say first. Sign in for 10 free questions.">
+  <meta property="og:image" content="https://cuewell.chaudharyankit.in/assets/og.png">
+  <meta property="og:image:width" content="1200">
+  <meta property="og:image:height" content="630">
+  <meta property="og:image:alt" content="Cuewell: calm, complete answers in every interview round.">
+  <meta property="og:url" content="https://cuewell.chaudharyankit.in/">
+  <meta name="twitter:card" content="summary_large_image">
+  <meta name="twitter:title" content="Cuewell · Calm, complete answers in every interview round">
+  <meta name="twitter:description" content="A desktop copilot for interview practice. Sign in with your email for 10 free questions.">
+  <meta name="twitter:image" content="https://cuewell.chaudharyankit.in/assets/og.png">
+
+  <!-- The two faces of the first screen; the others load when used. -->
+  <link rel="preload" href="assets/fonts/fraunces-latin-opsz-normal.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="preload" href="assets/fonts/instrument-sans-latin-wght-normal.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="stylesheet" href="styles.css">
+  <script src="main.js" defer></script>
+  <script src="cloud-config.js" defer></script>
+  <script src="cloud.js" defer></script>
+  <script defer src="https://static.cloudflareinsights.com/beacon.min.js" data-cf-beacon='{"token": "eed1e729639049b5af310f49f28ff8f7"}'></script>
+</head>
+<body>
+  <a class="skip" href="#main">Skip to content</a>
+  <span class="sr-only" id="copy-status" aria-live="polite"></span>
+
+  <!-- Icons: Lucide (ISC, see assets/icons/LICENSE-lucide.txt), the same set
+       the app draws. Stroke and size come from .ic in styles.css. -->
+  <svg width="0" height="0" class="sprite" aria-hidden="true" focusable="false">
+    <defs>
+      <symbol id="i-focus" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M3 7V5a2 2 0 0 1 2-2h2"/><path d="M17 3h2a2 2 0 0 1 2 2v2"/><path d="M21 17v2a2 2 0 0 1-2 2h-2"/><path d="M7 21H5a2 2 0 0 1-2-2v-2"/></symbol>
+      <symbol id="i-mic" viewBox="0 0 24 24"><path d="M12 19v3"/><path d="M19 10v2a7 7 0 0 1-14 0v-2"/><rect x="9" y="2" width="6" height="13" rx="3"/></symbol>
+      <symbol id="i-wand" viewBox="0 0 24 24"><path d="m21.64 3.64-1.28-1.28a1.21 1.21 0 0 0-1.72 0L2.36 18.64a1.21 1.21 0 0 0 0 1.72l1.28 1.28a1.2 1.2 0 0 0 1.72 0L21.64 5.36a1.2 1.2 0 0 0 0-1.72"/><path d="m14 7 3 3"/><path d="M5 6v4"/><path d="M19 14v4"/><path d="M10 2v2"/><path d="M7 8H3"/><path d="M21 16h-4"/><path d="M11 3H9"/></symbol>
+      <symbol id="i-code" viewBox="0 0 24 24"><path d="m16 18 6-6-6-6"/><path d="m8 6-6 6 6 6"/></symbol>
+      <symbol id="i-chevron-down" viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></symbol>
+      <symbol id="i-info" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><path d="M12 16v-4"/><path d="M12 8h.01"/></symbol>
+      <symbol id="i-settings" viewBox="0 0 24 24"><path d="M9.671 4.136a2.34 2.34 0 0 1 4.659 0 2.34 2.34 0 0 0 3.319 1.915 2.34 2.34 0 0 1 2.33 4.033 2.34 2.34 0 0 0 0 3.831 2.34 2.34 0 0 1-2.33 4.033 2.34 2.34 0 0 0-3.319 1.915 2.34 2.34 0 0 1-4.659 0 2.34 2.34 0 0 0-3.32-1.915 2.34 2.34 0 0 1-2.33-4.033 2.34 2.34 0 0 0 0-3.831A2.34 2.34 0 0 1 6.35 6.051a2.34 2.34 0 0 0 3.319-1.915"/><circle cx="12" cy="12" r="3"/></symbol>
+      <symbol id="i-ellipsis" viewBox="0 0 24 24"><circle cx="12" cy="12" r="1"/><circle cx="19" cy="12" r="1"/><circle cx="5" cy="12" r="1"/></symbol>
+      <symbol id="i-x" viewBox="0 0 24 24"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></symbol>
+      <symbol id="i-copy" viewBox="0 0 24 24"><rect width="14" height="14" x="8" y="8" rx="2" ry="2"/><path d="M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2"/></symbol>
+      <symbol id="i-check" viewBox="0 0 24 24"><path d="M20 6 9 17l-5-5"/></symbol>
+      <symbol id="i-pencil" viewBox="0 0 24 24"><path d="M21.174 6.812a1 1 0 0 0-3.986-3.987L3.842 16.174a2 2 0 0 0-.5.83l-1.321 4.352a.5.5 0 0 0 .623.622l4.353-1.32a2 2 0 0 0 .83-.497z"/><path d="m15 5 4 4"/></symbol>
+      <symbol id="i-id-card" viewBox="0 0 24 24"><path d="M13 19a4 4 0 0 0-8 0"/><path d="M16 10h2"/><path d="M16 14h2"/><circle cx="9" cy="12" r="3"/><rect x="2" y="5" width="20" height="14" rx="2"/></symbol>
+      <symbol id="i-eye-off" viewBox="0 0 24 24"><path d="M10.733 5.076a10.744 10.744 0 0 1 11.205 6.575 1 1 0 0 1 0 .696 10.747 10.747 0 0 1-1.444 2.49"/><path d="M14.084 14.158a3 3 0 0 1-4.242-4.242"/><path d="M17.479 17.499a10.75 10.75 0 0 1-15.417-5.151 1 1 0 0 1 0-.696 10.75 10.75 0 0 1 4.446-5.143"/><path d="m2 2 20 20"/></symbol>
+      <symbol id="i-shield" viewBox="0 0 24 24"><path d="M20 13c0 5-3.5 7.5-7.66 8.95a1 1 0 0 1-.67-.01C7.5 20.5 4 18 4 13V6a1 1 0 0 1 1-1c2 0 4.5-1.2 6.24-2.72a1.17 1.17 0 0 1 1.52 0C14.51 3.81 17 5 19 5a1 1 0 0 1 1 1z"/><path d="M12 22V2"/></symbol>
+      <symbol id="i-key" viewBox="0 0 24 24"><path d="M2.586 17.414A2 2 0 0 0 2 18.828V21a1 1 0 0 0 1 1h3a1 1 0 0 0 1-1v-1a1 1 0 0 1 1-1h1a1 1 0 0 0 1-1v-1a1 1 0 0 1 1-1h.172a2 2 0 0 0 1.414-.586l.814-.814a6.5 6.5 0 1 0-4-4z"/><circle cx="16.5" cy="7.5" r=".5" fill="currentColor"/></symbol>
+      <symbol id="i-download" viewBox="0 0 24 24"><path d="M12 15V3"/><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><path d="m7 10 5 5 5-5"/></symbol>
+      <symbol id="i-arrow-up-right" viewBox="0 0 24 24"><path d="M7 7h10v10"/><path d="M7 17 17 7"/></symbol>
+      <symbol id="i-play" viewBox="0 0 24 24"><path d="M6 3.8v16.4a.8.8 0 0 0 1.2.7l13.4-8.2a.8.8 0 0 0 0-1.4L7.2 3.1a.8.8 0 0 0-1.2.7z"/></symbol>
+      <symbol id="i-pause" viewBox="0 0 24 24"><rect x="14" y="4" width="4" height="16" rx="1"/><rect x="6" y="4" width="4" height="16" rx="1"/></symbol>
+      <symbol id="i-messages" viewBox="0 0 24 24"><path d="M16 10a2 2 0 0 1-2 2H6.828a2 2 0 0 0-1.414.586l-2.202 2.202A.71.71 0 0 1 2 14.286V4a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2z"/><path d="M20 9a2 2 0 0 1 2 2v10.286a.71.71 0 0 1-1.212.502l-2.202-2.202A2 2 0 0 0 17.172 19H10a2 2 0 0 1-2-2v-1"/></symbol>
+      <symbol id="i-sliders" viewBox="0 0 24 24"><path d="M10 5H3"/><path d="M12 19H3"/><path d="M14 3v4"/><path d="M16 17v4"/><path d="M21 12h-9"/><path d="M21 19h-5"/><path d="M21 5h-7"/><path d="M8 10v4"/><path d="M8 12H3"/></symbol>
+      <symbol id="i-cpu" viewBox="0 0 24 24"><path d="M12 20v2"/><path d="M12 2v2"/><path d="M17 20v2"/><path d="M17 2v2"/><path d="M2 12h2"/><path d="M2 17h2"/><path d="M2 7h2"/><path d="M20 12h2"/><path d="M20 17h2"/><path d="M20 7h2"/><path d="M7 20v2"/><path d="M7 2v2"/><rect x="4" y="4" width="16" height="16" rx="2"/><rect x="8" y="8" width="8" height="8" rx="1"/></symbol>
+      <symbol id="i-laptop" viewBox="0 0 24 24"><path d="M18 5a2 2 0 0 1 2 2v8.526a2 2 0 0 0 .212.897l1.068 2.127a1 1 0 0 1-.9 1.45H3.62a1 1 0 0 1-.9-1.45l1.068-2.127A2 2 0 0 0 4 15.526V7a2 2 0 0 1 2-2z"/><path d="M20.054 15.987H3.946"/></symbol>
+      <symbol id="i-keyboard" viewBox="0 0 24 24"><path d="M10 8h.01"/><path d="M12 12h.01"/><path d="M14 8h.01"/><path d="M16 12h.01"/><path d="M18 8h.01"/><path d="M6 8h.01"/><path d="M7 16h10"/><path d="M8 12h.01"/><rect width="20" height="16" x="2" y="4" rx="2"/></symbol>
+    </defs>
+  </svg>
+
+  <header class="site-header">
+    <div class="wrap header-inner">
+      <a class="brand" href="#top" aria-label="Cuewell, home">
+        <span class="mark" aria-hidden="true"></span>
+        <span class="brand-name">Cuewell</span>
+      </a>
+      <nav class="nav" aria-label="Primary">
+        <a href="#features">Features</a>
+        <a href="#everything">Everything</a>
+        <a href="#how">How it works</a>
+        <a href="#pricing">Pricing</a>
+        <a href="#data">Privacy</a>
+        <a href="#faq">FAQ</a>
+      </nav>
+      <div class="header-cta">
+        <a class="btn btn--ghost btn--sm hide-sm" href="https://github.com/ankit1324/cuewell-releases/releases" rel="noopener">Releases <svg class="ic" aria-hidden="true"><use href="#i-arrow-up-right"/></svg></a>
+        <a class="btn btn--ghost btn--sm" href="/account/" data-account-link>Sign in</a>
+        <a class="btn btn--ink btn--sm" href="#download">Download</a>
+      </div>
+    </div>
+  </header>
+
+  <main id="main">
+    <!-- ============ HERO ============ -->
+    <section class="hero" id="top" aria-labelledby="hero-title">
+      <div class="wrap">
+        <div class="hero-top">
+          <!-- Animated app icon. Decorative. The intro plays once, then holds on its
+               last frame. The poster image (that last frame) shows under reduced motion. -->
+          <div class="app-icon app-icon--hero" aria-hidden="true">
+            <div class="app-icon-face">
+              <img src="assets/cuewell-icon-poster.webp" alt="" width="720" height="720" decoding="async">
+              <video autoplay muted playsinline preload="auto" width="720" height="720" aria-hidden="true" tabindex="-1" disablepictureinpicture disableremoteplayback>
+                <source src="assets/cuewell-icon-loop.webm" type="video/webm">
+                <source src="assets/cuewell-icon-loop.mp4" type="video/mp4">
+              </video>
+            </div>
+          </div>
+          <div class="hero-copy">
+            <p class="eyebrow hero-eyebrow"><span class="eyebrow-tick" aria-hidden="true"></span>AI interview copilot<span class="hide-xs"> · 10 free questions</span></p>
+            <h1 id="hero-title" class="hero-title">Calm, complete answers in <span class="hl">every interview round.</span></h1>
+            <p class="hero-sub">A small desktop overlay for interview practice. Ask by voice, screenshot or chat, and read a structured answer as it streams in, starting with one line you can say right away.</p>
+            <div class="hero-actions">
+              <div class="cta-stack" id="hero-download">
+                <!-- main.js labels this button for the visitor's OS and points it at
+                     the right file. Release links are set by RELEASES_URL in main.js. -->
+                <a class="btn btn--primary btn--lg" href="#download" data-dl-primary aria-describedby="hero-dl-note">
+                  <svg class="ic" aria-hidden="true"><use href="#i-download"/></svg>
+                  <span data-dl-label>Download Cuewell</span>
+                </a>
+                <span class="cta-note" id="hero-dl-note" data-dl-note>Coming soon.</span>
+                <p class="cta-alt" data-dl-alt>
+                  <span class="cta-alt-label" data-dl-alt-label>Available for</span>
+                  <a href="#dl-mac" data-os="mac">macOS</a>
+                  <a href="#dl-win" data-os="win">Windows</a>
+                  <a href="#dl-linux" data-os="linux">Linux</a>
+                </p>
+              </div>
+              <a class="btn btn--outline btn--lg" href="https://github.com/ankit1324/cuewell-releases/releases" rel="noopener">
+                All releases
+                <svg class="ic" aria-hidden="true"><use href="#i-arrow-up-right"/></svg>
+              </a>
+            </div>
+            <ul class="hero-meta" aria-label="Requirements">
+              <li>macOS 13+</li>
+              <li>Windows 10+</li>
+              <li>Linux</li>
+              <li>10 free questions</li>
+              <li>No API key needed</li>
+            </ul>
+          </div>
+        </div>
+
+        <!-- ============ LIVE DEMO STAGE ============ -->
+        <!-- The app's toolbar (src/styles/toolbar.css) and answer window
+             (src/styles/answer.css), recreated on a charcoal screen. main.js
+             drives it; initDemo lists the ids and classes it needs. -->
+        <figure class="demo" aria-labelledby="demo-caption">
+          <div class="stage" id="demo-stage" role="tabpanel" aria-labelledby="demo-tab-0" aria-describedby="demo-caption" tabindex="0" data-state="done">
+            <div class="stage-top" aria-hidden="true">
+              <span class="stage-label"><span class="stage-live"></span>Live demo</span>
+              <span class="stage-label" id="demo-counter">Scenario 01 / 05</span>
+            </div>
+
+            <!-- A faint "your screen" behind the overlay -->
+            <div class="screen" aria-hidden="true">
+              <div class="screen-bar"><i></i><i></i><i></i></div>
+              <div class="screen-body">
+                <div class="screen-side"><b></b><b></b><b></b><b></b><b></b></div>
+                <div class="screen-main">
+                  <div class="screen-tile"></div>
+                  <div class="screen-tile"></div>
+                </div>
+              </div>
+            </div>
+
+            <div class="overlay">
+              <!-- Toolbar: a card tab hanging from the top of the screen -->
+              <div class="tb" role="group" aria-label="Cuewell toolbar">
+                <div class="tb-brand" aria-hidden="true">
+                  <span class="keycap tb-mark">C</span>
+                  <span class="tb-wordmark">Cuewell</span>
+                  <span class="tb-spacer"></span>
+                  <span class="tb-item tb-info"><svg class="ic"><use href="#i-info"/></svg></span>
+                  <span class="tb-item tb-settings"><svg class="ic"><use href="#i-settings"/></svg><span class="tb-label">Settings</span><span class="kbd-group"><kbd class="sym">⌘</kbd><kbd>,</kbd></span></span>
+                  <span class="tb-item tb-more"><svg class="ic"><use href="#i-ellipsis"/></svg><span class="tb-label">More</span></span>
+                  <span class="tb-sep"></span>
+                  <span class="tb-status">Interactive</span>
+                  <span class="kbd-group tb-status-keys"><kbd class="sym">⌘</kbd><kbd class="sym">⌥</kbd><kbd class="sym">⇧</kbd><kbd>I</kbd></span>
+                </div>
+                <div class="tb-controls">
+                  <span class="tb-item bar-shot" title="Screenshot and ask">
+                    <svg class="ic" aria-hidden="true"><use href="#i-focus"/></svg>
+                    <span class="tb-label">Screenshot</span>
+                    <span class="kbd-group" role="img" aria-label="Command Option Shift S"><kbd class="sym">⌘</kbd><kbd class="sym">⌥</kbd><kbd class="sym">⇧</kbd><kbd>S</kbd></span>
+                  </span>
+                  <span class="tb-item bar-mic" id="demo-mic">
+                    <svg class="ic mic-ic" aria-hidden="true"><use href="#i-mic"/></svg>
+                    <span class="live-dot" aria-hidden="true"></span>
+                    <span class="stack mic-labels">
+                      <span class="mic-text">Listen</span>
+                      <span class="sizer" aria-hidden="true">Listening</span>
+                      <svg class="mic-scribble" viewBox="0 0 60 6" preserveAspectRatio="none" aria-hidden="true" focusable="false"><path d="M1 3.6C8 2.2 14 4.6 21 3.4S34 1.8 41 3.6 53 4.6 59 2.6"/></svg>
+                    </span>
+                    <span class="kbd-group" aria-hidden="true"><kbd class="sym">⌘</kbd><kbd class="sym">⌥</kbd><kbd class="sym">⇧</kbd><kbd>R</kbd></span>
+                  </span>
+                  <span class="tb-sep" aria-hidden="true"></span>
+                  <span class="tb-item bar-mode" id="demo-mode">
+                    <svg class="ic" aria-hidden="true"><use href="#i-wand"/></svg>
+                    <span class="mode-key" aria-hidden="true">Mode</span>
+                    <span class="stack" data-sizers="mode">
+                      <span class="stack-line"><span class="mode-text" data-sizer-text>Technical</span><span class="kbd-group" aria-hidden="true"><kbd class="sym">⌘</kbd><kbd class="sym">↕</kbd></span></span>
+                    </span>
+                  </span>
+                  <span class="tb-item bar-lang">
+                    <svg class="ic" aria-hidden="true"><use href="#i-code"/></svg>
+                    <span class="stack" data-sizers="lang">
+                      <span class="stack-line"><span class="lang-text" id="demo-lang" data-sizer-text>JavaScript</span><svg class="ic chev" aria-hidden="true"><use href="#i-chevron-down"/></svg></span>
+                    </span>
+                  </span>
+                </div>
+              </div>
+
+              <!-- Heard: the voice transcript, as the chat window shows it -->
+              <p class="heard" id="demo-heard">
+                <span class="heard-head">
+                  <span class="heard-dot" aria-hidden="true"></span>
+                  <svg class="ic heard-ic" aria-hidden="true"><use href="#i-mic"/></svg>
+                  <span class="heard-label">Heard</span>
+                </span>
+                <span class="stack heard-body" data-sizers="q">
+                  <span class="heard-line"><span class="heard-text" id="demo-question" data-sizer-text>What is the difference between JavaScript and TypeScript?</span><span class="caret" aria-hidden="true"></span></span>
+                </span>
+              </p>
+
+              <!-- Answer window -->
+              <div class="panel">
+                <div class="panel-bar">
+                  <span class="keycap" aria-hidden="true">C</span>
+                  <span class="panel-title">Answer</span>
+                  <span class="panel-status" id="demo-status" data-state="done">
+                    <svg class="ic st-pencil" aria-hidden="true"><use href="#i-pencil"/></svg>
+                    <span class="st-dot" aria-hidden="true"></span>
+                    <span class="st-text">Done</span>
+                  </span>
+                  <span class="panel-close" aria-hidden="true"><svg class="ic"><use href="#i-x"/></svg></span>
+                </div>
+                <div class="panel-views">
+                  <!-- Drafting: a pencil line where the first line will go -->
+                  <div class="panel-loading" aria-hidden="true">
+                    <p class="say-label say-label--draft"><svg class="ic"><use href="#i-pencil"/></svg>Say this</p>
+                    <div class="draft">
+                      <div class="draft-line">
+                        <svg class="draft-svg" viewBox="0 0 568 32" preserveAspectRatio="none" focusable="false"><path class="draft-path" pathLength="100" d="M2 25C64 23.5 118 26.5 182 24.8S302 23 366 25.2 480 26.4 548 24.4"/></svg>
+                        <span class="draft-tip"></span>
+                      </div>
+                      <div class="draft-line draft-line--short">
+                        <svg class="draft-svg" viewBox="0 0 568 32" preserveAspectRatio="none" focusable="false"><path class="draft-path" pathLength="100" d="M2 25C64 23.5 118 26.5 182 24.8S302 23 366 25.2"/></svg>
+                      </div>
+                    </div>
+                    <div class="draft-rules"></div>
+                    <p class="draft-foot">Thinking…</p>
+                  </div>
+
+                  <div class="panel-body" id="demo-answer">
+                    <div class="say"><span class="say-label">Say this</span><p>TypeScript is JavaScript plus a static type system. It compiles to plain JavaScript and catches type errors before the code runs.</p></div>
+                    <ul>
+                      <li><strong>Type checking:</strong> JavaScript finds type mistakes at runtime. TypeScript finds them at compile time.</li>
+                      <li><strong>Tooling:</strong> types power accurate autocomplete, safe renames and self-documenting APIs.</li>
+                      <li><strong>Runtime:</strong> browsers and Node run JavaScript. TypeScript is compiled or stripped first, so it adds no runtime cost.</li>
+                      <li><strong>Adoption:</strong> any valid JavaScript is valid TypeScript, so a codebase can migrate file by file.</li>
+                    </ul>
+                    <p><strong>When to pick which:</strong> TypeScript for larger codebases and teams. Plain JavaScript is fine for small scripts and prototypes.</p>
+                  </div>
+                </div>
+              </div>
+            </div>
+            <noscript><p class="stage-noscript">The live demo needs JavaScript. Above is one example answer.</p></noscript>
+          </div>
+
+          <div class="demo-controls">
+            <button type="button" class="demo-play" id="demo-play" data-paused="false" hidden>
+              <svg class="ic ic-pause" aria-hidden="true"><use href="#i-pause"/></svg>
+              <svg class="ic ic-play" aria-hidden="true"><use href="#i-play"/></svg>
+              <span class="sr-only" id="demo-play-label">Pause demo</span>
+            </button>
+            <div class="demo-tabs" role="tablist" aria-label="Demo scenarios" id="demo-tabs">
+              <button type="button" role="tab" class="demo-tab" id="demo-tab-0" aria-selected="true" aria-controls="demo-stage" data-i="0"><span class="tab-n">01</span><span class="tab-l">Technical</span><span class="tab-bar" aria-hidden="true"><i></i></span></button>
+              <button type="button" role="tab" class="demo-tab" id="demo-tab-1" aria-selected="false" aria-controls="demo-stage" tabindex="-1" data-i="1"><span class="tab-n">02</span><span class="tab-l">HR</span><span class="tab-bar" aria-hidden="true"><i></i></span></button>
+              <button type="button" role="tab" class="demo-tab" id="demo-tab-2" aria-selected="false" aria-controls="demo-stage" tabindex="-1" data-i="2"><span class="tab-n">03</span><span class="tab-l">Coding</span><span class="tab-bar" aria-hidden="true"><i></i></span></button>
+              <button type="button" role="tab" class="demo-tab" id="demo-tab-3" aria-selected="false" aria-controls="demo-stage" tabindex="-1" data-i="3"><span class="tab-n">04</span><span class="tab-l">System design</span><span class="tab-bar" aria-hidden="true"><i></i></span></button>
+              <button type="button" role="tab" class="demo-tab" id="demo-tab-4" aria-selected="false" aria-controls="demo-stage" tabindex="-1" data-i="4"><span class="tab-n">05</span><span class="tab-l">Behavioral</span><span class="tab-bar" aria-hidden="true"><i></i></span></button>
+            </div>
+          </div>
+          <figcaption class="demo-caption" id="demo-caption">The app's overlay, recreated in HTML. Example answers written for this page; real answers are written by AI for your question.</figcaption>
+        </figure>
+      </div>
+    </section>
+
+    <!-- Demo scenarios. Each template is one answer; main.js streams it in.
+         Like the app: "Say this" and the line to say first, then details;
+         ordered steps are an <ol> (numbered), other lists a <ul>. -->
+    <template id="sc-0" data-mode="Technical" data-lang="JavaScript" data-q="What is the difference between JavaScript and TypeScript?">
+      <div class="say"><span class="say-label" data-instant>Say this</span><p>TypeScript is JavaScript plus a static type system. It compiles to plain JavaScript and catches type errors before the code runs.</p></div>
+      <ul>
+        <li><strong>Type checking:</strong> JavaScript finds type mistakes at runtime. TypeScript finds them at compile time.</li>
+        <li><strong>Tooling:</strong> types power accurate autocomplete, safe renames and self-documenting APIs.</li>
+        <li><strong>Runtime:</strong> browsers and Node run JavaScript. TypeScript is compiled or stripped first, so it adds no runtime cost.</li>
+        <li><strong>Adoption:</strong> any valid JavaScript is valid TypeScript, so a codebase can migrate file by file.</li>
+      </ul>
+      <p><strong>When to pick which:</strong> TypeScript for larger codebases and teams. Plain JavaScript is fine for small scripts and prototypes.</p>
+    </template>
+
+    <template id="sc-1" data-mode="HR" data-lang="Python" data-q="Tell me about yourself.">
+      <p class="ctx-note" data-instant><svg class="ic" aria-hidden="true"><use href="#i-id-card"/></svg>Using your context: Backend Engineer role, resume</p>
+      <div class="say"><span class="say-label" data-instant>Say this</span><p>I'm a backend engineer with five years of experience building payment APIs, and I'm looking for a role where I can own systems end to end.</p></div>
+      <p><strong>Shape it as present, past, future:</strong></p>
+      <ul>
+        <li><strong>Present:</strong> I own our checkout API, from design reviews to the on-call rotation.</li>
+        <li><strong>Past:</strong> I started in QA automation and moved to backend after building our internal test platform.</li>
+        <li><strong>Future:</strong> I want to work on larger distributed systems, which is why this role stood out to me.</li>
+      </ul>
+      <p><strong>Tip:</strong> keep it under 90 seconds and end on why this role, not on your first job.</p>
+    </template>
+
+    <template id="sc-2" data-mode="Coding" data-lang="Python" data-q="Reverse a linked list.">
+      <div class="say"><span class="say-label" data-instant>Say this</span><p>I'll reverse it in place in one pass with three pointers. That's O(n) time and O(1) extra space.</p></div>
+      <p><strong>Approach:</strong> walk the list and point each node's <code>next</code> back at the previous node.</p>
+      <div class="code"><div class="code-bar"><span class="code-lang">python</span><button type="button" class="code-copy"><svg class="ic" aria-hidden="true"><use href="#i-copy"/></svg><span>Copy</span></button></div><pre><code><span class="t-k">def</span> <span class="t-f">reverse_list</span><span class="t-p">(</span>head<span class="t-p">):</span>
+    prev <span class="t-o">=</span> <span class="t-c">None</span>
+    curr <span class="t-o">=</span> head
+    <span class="t-k">while</span> curr<span class="t-p">:</span>
+        nxt <span class="t-o">=</span> curr<span class="t-p">.</span>next
+        curr<span class="t-p">.</span>next <span class="t-o">=</span> prev
+        prev <span class="t-o">=</span> curr
+        curr <span class="t-o">=</span> nxt
+    <span class="t-k">return</span> prev</code></pre></div>
+      <p><strong>Complexity:</strong> O(n) time, O(1) space. <strong>Edge cases:</strong> an empty list and a single node both return correctly.</p>
+    </template>
+
+    <template id="sc-3" data-mode="System design" data-lang="Python" data-q="Design a URL shortener.">
+      <div class="say"><span class="say-label" data-instant>Say this</span><p>I'd give each URL a short ID, store the mapping in a key-value store, and serve redirects from a cache, because reads far outnumber writes.</p></div>
+      <ol>
+        <li><strong>Requirements:</strong> shorten, redirect fast, custom aliases, optional expiry.</li>
+        <li><strong>API:</strong> <code>POST /urls</code> returns a code. <code>GET /{code}</code> returns a 301 or 302 redirect.</li>
+        <li><strong>IDs:</strong> base62 of a unique counter, or 7 random characters (62<sup>7</sup> is about 3.5 trillion).</li>
+        <li><strong>Storage:</strong> a key-value store keyed by code, with hot codes cached in memory.</li>
+        <li><strong>Scale:</strong> stateless app servers behind a load balancer. Log clicks asynchronously so redirects stay fast.</li>
+      </ol>
+    </template>
+
+    <template id="sc-4" data-mode="Behavioral" data-lang="Python" data-q="Tell me about a conflict with a teammate.">
+      <div class="say"><span class="say-label" data-instant>Say this</span><p>On a recent project a teammate and I disagreed on an API design, and we settled it with data instead of opinions.</p></div>
+      <ol>
+        <li><strong>Situation:</strong> two weeks before a launch, we disagreed on REST or GraphQL for a new service.</li>
+        <li><strong>Task:</strong> I needed us aligned without moving the date.</li>
+        <li><strong>Action:</strong> I proposed a one-day spike. Each of us built the hardest endpoint our way, then we compared client code and latency together.</li>
+        <li><strong>Result:</strong> we picked REST, shipped on time, and reused the GraphQL prototype for the dashboard. We now settle design disputes with short spikes.</li>
+      </ol>
+    </template>
+
+    <!-- ============ FEATURES ============ -->
+    <section class="section" id="features" aria-labelledby="features-title">
+      <div class="wrap">
+        <div class="section-head reveal">
+          <p class="eyebrow">Features</p>
+          <h2 id="features-title" class="h2">Built for the whole loop, from the first call to the final round.</h2>
+        </div>
+
+        <div class="cards">
+          <article class="card reveal">
+            <p class="card-label">01 / Every round</p>
+            <svg class="card-ic" aria-hidden="true"><use href="#i-wand"/></svg>
+            <h3 class="h3">Every round, one overlay</h3>
+            <p>Auto mode detects the question type and answers in the right shape. Or pin a mode: Coding, Technical, System design, Behavioral or HR.</p>
+            <ul class="chips" aria-label="Question types Auto mode detects">
+              <li>Coding and DSA</li><li>Technical theory</li><li>System design</li><li>Behavioral (STAR)</li><li>HR</li><li>Puzzles and estimation</li>
+            </ul>
+          </article>
+
+          <article class="card reveal">
+            <p class="card-label">02 / Answers as they stream</p>
+            <svg class="card-ic" aria-hidden="true"><use href="#i-pencil"/></svg>
+            <h3 class="h3">Read while it writes</h3>
+            <p>Every answer opens with a one-line reply you can say first, then streams the rest live. Code arrives syntax highlighted, with a copy button.</p>
+            <div class="mini-say" aria-hidden="true"><span class="say-label">Say this first</span><p>I'll solve it in one pass with a hash map.</p></div>
+          </article>
+
+          <article class="card reveal">
+            <p class="card-label">03 / Your context</p>
+            <svg class="card-ic" aria-hidden="true"><use href="#i-id-card"/></svg>
+            <h3 class="h3">Answers that fit the job</h3>
+            <p>Add the role, company, job description, your resume and notes. They're stored on your computer and sent with each question, so answers match the job and your experience.</p>
+            <ul class="ctx" aria-label="Context fields">
+              <li>Role</li><li>Company</li><li>Job description</li><li>Resume</li><li>Notes</li>
+            </ul>
+          </article>
+
+          <article class="card reveal">
+            <p class="card-label">04 / Voice, locally transcribed</p>
+            <svg class="card-ic" aria-hidden="true"><use href="#i-mic"/></svg>
+            <h3 class="h3">Ask out loud</h3>
+            <p>Press <span class="kbd-group"><kbd class="sym">⌘</kbd><kbd class="sym">⌥</kbd><kbd class="sym">⇧</kbd><kbd>R</kbd></span> and speak in English, Hindi or Hinglish. The built-in whisper.cpp engine transcribes on your computer, with no Python to install, and only the text is sent with your question. On macOS and Windows it can also hear the interviewer from computer audio, even with headphones on. Start and stop by hand, or let pause detection end the question.</p>
+          </article>
+
+          <article class="card reveal">
+            <p class="card-label">05 / Screenshot to answer</p>
+            <svg class="card-ic" aria-hidden="true"><use href="#i-focus"/></svg>
+            <h3 class="h3">Point at the problem</h3>
+            <p>Press <span class="kbd-group"><kbd class="sym">⌘</kbd><kbd class="sym">⌥</kbd><kbd class="sym">⇧</kbd><kbd>S</kbd></span> on a coding prompt or diagram. The image goes straight to the model for visual reasoning, with no OCR step in between.</p>
+          </article>
+
+          <article class="card reveal">
+            <p class="card-label">06 / Privacy mode</p>
+            <svg class="card-ic" aria-hidden="true"><use href="#i-eye-off"/></svg>
+            <h3 class="h3">Stays off your shared screen</h3>
+            <p>On macOS and Windows, the windows are hidden from most screen capture and screen sharing. Some older browser-based sharing can still see them, and Linux has no protection.</p>
+          </article>
+        </div>
+      </div>
+    </section>
+
+    <!-- ============ EVERYTHING ============ -->
+    <!-- Every item here is checked against the app code. Update it when a
+         feature changes. The test count is the number of node:test cases in
+         test/*.test.js, including the ones generated in loops. -->
+    <section class="section" id="everything" aria-labelledby="everything-title">
+      <div class="wrap">
+        <div class="section-head section-head--split reveal">
+          <div>
+            <p class="eyebrow">Everything in Cuewell</p>
+            <h2 id="everything-title" class="h2">The whole feature list, on one page.</h2>
+          </div>
+          <p class="lede">What the app does today, grouped so you can scan it. No paid tier and nothing locked.</p>
+        </div>
+
+        <div class="ev-grid reveal">
+          <section class="ev-group" aria-labelledby="ev-answers">
+            <div class="ev-head">
+              <svg class="ev-ic" aria-hidden="true"><use href="#i-pencil"/></svg>
+              <h3 class="ev-label" id="ev-answers">Answers</h3>
+            </div>
+            <ul class="ev-list">
+              <li><strong>Auto mode</strong> works out the question type: coding, technical theory, system design, behavioral, HR, managerial, puzzles and cases.</li>
+              <li><strong>Fixed modes</strong> when you want one shape: Coding, Technical, System design, Behavioral or HR.</li>
+              <li><strong>One line to say first</strong>, then the details.</li>
+              <li><strong>Answer length:</strong> Auto, Short, Standard or Detailed. Auto is short for voice, standard otherwise.</li>
+              <li><strong>Live streaming</strong> into the answer panel, the chat or both.</li>
+              <li><strong>Highlighted code</strong> with a copy button on every block.</li>
+              <li><strong>Coding language picker</strong> on the toolbar: C++, C, Python, Java or JavaScript.</li>
+              <li><strong>Text and code side by side</strong> in the answer panel when an answer has code.</li>
+            </ul>
+          </section>
+
+          <section class="ev-group" aria-labelledby="ev-ask">
+            <div class="ev-head">
+              <svg class="ev-ic" aria-hidden="true"><use href="#i-messages"/></svg>
+              <h3 class="ev-label" id="ev-ask">Ways to ask</h3>
+            </div>
+            <ul class="ev-list">
+              <li><strong>Screenshot</strong> of the display under your pointer, on any monitor. The image goes to the model directly, with no OCR step.</li>
+              <li><strong>Voice</strong> transcribed on your computer by the built-in whisper.cpp engine. Pause detection or manual start and stop.</li>
+              <li><strong>Interviewer from computer audio</strong> on macOS and Windows, next to your microphone, so the interviewer is heard even with headphones on.</li>
+              <li><strong>English, Hindi and Hinglish</strong> voice. Hinglish transcripts are written in Roman script.</li>
+              <li><strong>No Python needed</strong> for local voice: download a speech model once, Small (190 MB, best for Hindi and Hinglish) or Base (60 MB, faster).</li>
+              <li><strong>Typed chat</strong> in its own window.</li>
+              <li><strong>Follow-ups keep context:</strong> typed and voice questions include recent history from the session.</li>
+            </ul>
+          </section>
+
+          <section class="ev-group" aria-labelledby="ev-context">
+            <div class="ev-head">
+              <svg class="ev-ic" aria-hidden="true"><use href="#i-id-card"/></svg>
+              <h3 class="ev-label" id="ev-context">Your context</h3>
+            </div>
+            <ul class="ev-list">
+              <li><strong>Role, company, job description, resume and notes</strong>, added in Settings.</li>
+              <li><strong>Stored on your computer</strong> in the app data folder, readable only by you on macOS and Linux.</li>
+              <li><strong>Sent with each question</strong> through the Cuewell server, so answers fit the job and your experience.</li>
+            </ul>
+          </section>
+
+          <section class="ev-group" aria-labelledby="ev-control">
+            <div class="ev-head">
+              <svg class="ev-ic" aria-hidden="true"><use href="#i-sliders"/></svg>
+              <h3 class="ev-label" id="ev-control">Control and comfort</h3>
+            </div>
+            <ul class="ev-list">
+              <li><strong>Settings window with search.</strong> Changes save as you make them.</li>
+              <li><strong>Menu bar icon</strong> on macOS, <strong>tray icon</strong> on Windows and Linux: show or hide, screenshot, chat, Settings and Quit.</li>
+              <li><strong>Toolbar menu</strong> (the ⋯ button) with About, Settings, updates, logs and Quit.</li>
+              <li><strong>Click-through</strong> lets clicks pass to the app underneath.
+                <span class="ev-keys"><span class="kbd-group" aria-hidden="true"><kbd class="sym">⌘</kbd><kbd class="sym">⌥</kbd><kbd class="sym">⇧</kbd><kbd>I</kbd></span><span class="sr-only">Command Option Shift I</span></span></li>
+              <li><strong>Show or hide everything</strong> in one keystroke.
+                <span class="ev-keys"><span class="kbd-group" aria-hidden="true"><kbd class="sym">⌘</kbd><kbd class="sym">⌥</kbd><kbd class="sym">⇧</kbd><kbd>V</kbd></span><span class="sr-only">Command Option Shift V</span></span></li>
+              <li><strong>Global shortcuts</strong> for screenshot, voice and chat.
+                <span class="ev-keys">
+                  <span class="kbd-group" aria-hidden="true"><kbd class="sym">⌘</kbd><kbd class="sym">⌥</kbd><kbd class="sym">⇧</kbd><kbd>S</kbd></span><span class="sr-only">Command Option Shift S,</span>
+                  <span class="kbd-group" aria-hidden="true"><kbd class="sym">⌘</kbd><kbd class="sym">⌥</kbd><kbd class="sym">⇧</kbd><kbd>R</kbd></span><span class="sr-only">Command Option Shift R,</span>
+                  <span class="kbd-group" aria-hidden="true"><kbd class="sym">⌘</kbd><kbd class="sym">⌥</kbd><kbd class="sym">⇧</kbd><kbd>C</kbd></span><span class="sr-only">Command Option Shift C</span>
+                </span>
+                Change any of them in Settings, which also shows any shortcut another app has taken.</li>
+              <li><strong>Stays on top</strong>, including over full-screen apps on macOS.</li>
+              <li><strong>Steady windows:</strong> they fade in and keep one window level, so they don't blink.</li>
+              <li><strong>Reduced motion</strong> is respected when your system asks for it.</li>
+              <li><strong>Window gap</strong> between the toolbar and the answer panel, in pixels.</li>
+            </ul>
+          </section>
+
+          <section class="ev-group" aria-labelledby="ev-providers">
+            <div class="ev-head">
+              <svg class="ev-ic" aria-hidden="true"><use href="#i-cpu"/></svg>
+              <h3 class="ev-label" id="ev-providers">AI answers</h3>
+            </div>
+            <ul class="ev-list">
+              <li><strong>Sign in with your email</strong> and a 6-digit code. No password and no API key.</li>
+              <li><strong>10 free questions</strong> for every new account, then credit packs that never expire.</li>
+              <li><strong>Guided setup</strong> signs you in and downloads the speech model for local voice.</li>
+            </ul>
+          </section>
+
+          <section class="ev-group" aria-labelledby="ev-privacy">
+            <div class="ev-head">
+              <svg class="ev-ic" aria-hidden="true"><use href="#i-shield"/></svg>
+              <h3 class="ev-label" id="ev-privacy">Privacy and security</h3>
+            </div>
+            <ul class="ev-list">
+              <li><strong>No telemetry or analytics</strong> in the app. Your Cuewell account keeps your email, credits and usage, never your questions or screenshots.</li>
+              <li><strong>History lasts one session.</strong> It is kept in memory and cleared when you quit.</li>
+              <li><strong>Locked-down windows:</strong> sandboxed pages, per-window permissions and a strict content security policy.</li>
+              <li><strong>Screen-capture protection</strong> on macOS and Windows hides the windows from most capture and sharing. Some sharing can still see them, and Linux has none.</li>
+            </ul>
+          </section>
+
+          <section class="ev-group" aria-labelledby="ev-platforms">
+            <div class="ev-head">
+              <svg class="ev-ic" aria-hidden="true"><use href="#i-laptop"/></svg>
+              <h3 class="ev-label" id="ev-platforms">Platforms and updates</h3>
+            </div>
+            <ul class="ev-list">
+              <li><strong>macOS 13 or later</strong>, Apple silicon and Intel.</li>
+              <li><strong>Windows 10 and 11</strong>, 64-bit: installer or portable app.</li>
+              <li><strong>Linux</strong>, 64-bit: AppImage or .deb.</li>
+              <!-- Update checks and Report a Problem use UPDATE_REPO in
+                   src/core/update-checker.js (the public releases repo). -->
+              <li><strong>Update notices</strong> when a new version is out. Cuewell never installs anything by itself.</li>
+              <li><strong>Crash recovery:</strong> a window that stops is reloaded, and errors say what went wrong, such as a rate limit or no connection.</li>
+              <li><strong>Tested</strong> by 1,000+ automated tests.</li>
+            </ul>
+          </section>
+        </div>
+
+        <!-- Every shortcut main.js registers (SHORTCUT_ACTIONS), plus Quit from the macOS menu. -->
+        <div class="sc reveal" id="shortcuts" role="group" aria-labelledby="shortcuts-title">
+          <div class="sc-head">
+            <svg class="ev-ic" aria-hidden="true"><use href="#i-keyboard"/></svg>
+            <h3 class="h3" id="shortcuts-title">Keyboard shortcuts</h3>
+            <p class="sc-note">macOS keys shown. On Windows and Linux, use Ctrl for ⌘ and Alt for ⌥. These are the defaults: change any global shortcut in Settings &gt; Shortcuts.</p>
+          </div>
+          <div class="sc-grid">
+            <div class="sc-col">
+              <p class="sc-scope" id="sc-global"><span class="sc-dot" aria-hidden="true"></span>Work anywhere</p>
+              <ul class="sc-list" aria-labelledby="sc-global">
+                <li><span class="sc-act">Capture the screen under the pointer and ask</span><span class="sc-keys"><span class="kbd-group" aria-hidden="true"><kbd class="sym">⌘</kbd><kbd class="sym">⌥</kbd><kbd class="sym">⇧</kbd><kbd>S</kbd></span><span class="sr-only">Command Option Shift S</span></span></li>
+                <li><span class="sc-act">Start or stop voice input</span><span class="sc-keys"><span class="kbd-group" aria-hidden="true"><kbd class="sym">⌘</kbd><kbd class="sym">⌥</kbd><kbd class="sym">⇧</kbd><kbd>R</kbd></span><span class="sr-only">Command Option Shift R</span></span></li>
+                <li><span class="sc-act">Stop the answer that is being written</span><span class="sc-keys"><span class="kbd-group" aria-hidden="true"><kbd class="sym">⌘</kbd><kbd class="sym">⌥</kbd><kbd class="sym">⇧</kbd><kbd>X</kbd></span><span class="sr-only">Command Option Shift X</span></span></li>
+                <li><span class="sc-act">Show or hide all windows</span><span class="sc-keys"><span class="kbd-group" aria-hidden="true"><kbd class="sym">⌘</kbd><kbd class="sym">⌥</kbd><kbd class="sym">⇧</kbd><kbd>V</kbd></span><span class="sr-only">Command Option Shift V</span></span></li>
+                <li><span class="sc-act">Turn click-through on or off</span><span class="sc-keys"><span class="kbd-group" aria-hidden="true"><kbd class="sym">⌘</kbd><kbd class="sym">⌥</kbd><kbd class="sym">⇧</kbd><kbd>I</kbd></span><span class="sr-only">Command Option Shift I</span></span></li>
+                <li><span class="sc-act">Show or hide the chat window</span><span class="sc-keys"><span class="kbd-group" aria-hidden="true"><kbd class="sym">⌘</kbd><kbd class="sym">⌥</kbd><kbd class="sym">⇧</kbd><kbd>C</kbd></span><span class="sr-only">Command Option Shift C</span></span></li>
+                <li><span class="sc-act">Clear the conversation history</span><span class="sc-keys"><span class="kbd-group" aria-hidden="true"><kbd class="sym">⌘</kbd><kbd class="sym">⌥</kbd><kbd class="sym">⇧</kbd><kbd>\</kbd></span><span class="sr-only">Command Option Shift Backslash</span></span></li>
+              </ul>
+              <p class="sc-fine">Practice Interview has no shortcut. Open it from the toolbar's More menu, or the menu bar or tray icon.</p>
+            </div>
+            <div class="sc-col">
+              <p class="sc-scope" id="sc-focus"><span class="sc-dot sc-dot--focus" aria-hidden="true"></span>When a Cuewell window has focus</p>
+              <ul class="sc-list" aria-labelledby="sc-focus">
+                <li><span class="sc-act">Open Settings</span><span class="sc-keys"><span class="kbd-group" aria-hidden="true"><kbd class="sym">⌘</kbd><kbd>,</kbd></span><span class="sr-only">Command Comma</span></span></li>
+                <li><span class="sc-act">Switch interview mode, or move the windows when click-through is on</span><span class="sc-keys"><span class="kbd-group" aria-hidden="true"><kbd class="sym">⌘</kbd><kbd class="sym">↑</kbd></span><span class="kbd-group" aria-hidden="true"><kbd class="sym">⌘</kbd><kbd class="sym">↓</kbd></span><span class="sr-only">Command Up, Command Down</span></span></li>
+                <li><span class="sc-act">Move the windows when click-through is on</span><span class="sc-keys"><span class="kbd-group" aria-hidden="true"><kbd class="sym">⌘</kbd><kbd class="sym">←</kbd></span><span class="kbd-group" aria-hidden="true"><kbd class="sym">⌘</kbd><kbd class="sym">→</kbd></span><span class="sr-only">Command Left, Command Right</span></span></li>
+                <li><span class="sc-act">Quit (macOS menu)</span><span class="sc-keys"><span class="kbd-group" aria-hidden="true"><kbd class="sym">⌘</kbd><kbd>Q</kbd></span><span class="sr-only">Command Q</span></span></li>
+              </ul>
+              <p class="sc-fine">If another app already owns a shortcut, Cuewell can't use it. Settings &gt; Shortcuts marks it, and the menu bar or tray icon still offers show or hide, screenshot, chat and Settings.</p>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ============ HOW IT WORKS ============ -->
+    <section class="section section--tint" id="how" aria-labelledby="how-title">
+      <div class="wrap">
+        <div class="section-head reveal">
+          <p class="eyebrow">How it works</p>
+          <h2 id="how-title" class="h2">Three steps. Your hands stay on the keyboard.</h2>
+        </div>
+        <ol class="steps">
+          <li class="step reveal">
+            <span class="step-n" aria-hidden="true">01</span>
+            <h3 class="h3">Set it up once</h3>
+            <p>Sign in with your email and a 6-digit code; your first 10 questions are free. Add your role, company, job description and resume.</p>
+            <div class="step-keys"><span class="key-row"><span class="kbd-group"><kbd class="sym">⌘</kbd><kbd>,</kbd></span><span>Settings</span></span></div>
+          </li>
+          <li class="step reveal">
+            <span class="step-n" aria-hidden="true">02</span>
+            <h3 class="h3">Ask your way</h3>
+            <p>Speak the question, capture the screen, or type it into chat.</p>
+            <div class="step-keys">
+              <span class="key-row"><span class="kbd-group"><kbd class="sym">⌘</kbd><kbd class="sym">⌥</kbd><kbd class="sym">⇧</kbd><kbd>R</kbd></span><span>Voice</span></span>
+              <span class="key-row"><span class="kbd-group"><kbd class="sym">⌘</kbd><kbd class="sym">⌥</kbd><kbd class="sym">⇧</kbd><kbd>S</kbd></span><span>Screenshot</span></span>
+              <span class="key-row"><span class="kbd-group"><kbd class="sym">⌘</kbd><kbd class="sym">⌥</kbd><kbd class="sym">⇧</kbd><kbd>C</kbd></span><span>Chat</span></span>
+            </div>
+          </li>
+          <li class="step reveal">
+            <span class="step-n" aria-hidden="true">03</span>
+            <h3 class="h3">Read, then say it</h3>
+            <p>Start with the one-line reply while the details stream in. Hide everything or let clicks pass through in one keystroke.</p>
+            <div class="step-keys">
+              <span class="key-row"><span class="kbd-group"><kbd class="sym">⌘</kbd><kbd class="sym">⌥</kbd><kbd class="sym">⇧</kbd><kbd>V</kbd></span><span>Show or hide all</span></span>
+              <span class="key-row"><span class="kbd-group"><kbd class="sym">⌘</kbd><kbd class="sym">⌥</kbd><kbd class="sym">⇧</kbd><kbd>I</kbd></span><span>Click-through</span></span>
+            </div>
+          </li>
+        </ol>
+        <p class="footnote reveal">Default shortcuts shown for macOS; change them in Settings &gt; Shortcuts. On Windows and Linux, use Ctrl for ⌘ and Alt for ⌥.</p>
+      </div>
+    </section>
+
+    <!-- ============ PRICING ============ -->
+    <!-- One plan: Cuewell credits. The two packs below
+         are the static fallback. cloud.js replaces them
+         with the live packs from the server (same markup, textContent only)
+         and leaves them as they are if that request fails. -->
+    <section class="section" id="pricing" aria-labelledby="pricing-title">
+      <div class="wrap">
+        <div class="section-head section-head--split reveal">
+          <div>
+            <p class="eyebrow">Pricing</p>
+            <h2 id="pricing-title" class="h2">10 free questions, then pay as you practice.</h2>
+          </div>
+          <p class="lede">Sign in to the app with your email and start practicing. Every account gets 10 free questions; buy a credit pack when you want more.</p>
+        </div>
+
+        <div class="plans reveal">
+          <article class="card plan plan--credits" aria-labelledby="plan-credits-title">
+            <p class="card-label">Your Cuewell account</p>
+            <svg class="card-ic" aria-hidden="true"><use href="#i-wand"/></svg>
+            <div class="plan-main">
+              <h3 class="h3" id="plan-credits-title">Cuewell credits</h3>
+              <p class="plan-price"><span class="plan-amount">10 free</span><span class="plan-unit">questions, then packs</span></p>
+              <p>No key to set up. Sign in to the app with your email and a 6-digit code, practice with 10 free questions, then buy a pack when you need more. Credits never expire.</p>
+              <ul class="plan-points">
+                <li>Every feature, from the first question</li>
+                <li>Sign in with a 6-digit code, no password</li>
+                <li>Pay only for the packs you buy</li>
+              </ul>
+              <a class="btn btn--primary plan-cta" href="/account/">Sign in to check your credits</a>
+            </div>
+            <div class="plan-side">
+              <ul class="packs" data-packs aria-label="Credit packs">
+                <li class="pack" data-pack="starter">
+                  <span class="pack-name" data-pack-name>Starter</span>
+                  <span class="pack-price" data-pack-price>₹149</span>
+                  <span class="pack-credits" data-pack-credits>100 credits</span>
+                  <span class="pack-per" data-pack-per>₹1.49 a question</span>
+                </li>
+                <li class="pack" data-pack="pro">
+                  <span class="pack-name" data-pack-name>Pro</span>
+                  <span class="pack-price" data-pack-price>₹499</span>
+                  <span class="pack-credits" data-pack-credits>500 credits</span>
+                  <span class="pack-per" data-pack-per>₹1.00 a question</span>
+                </li>
+              </ul>
+              <p class="plan-note">Every account starts with 10 free questions.</p>
+              <p class="plan-fine">Prices in INR. Pay with any UPI app.</p>
+            </div>
+          </article>
+        </div>
+
+        <div class="cost reveal">
+          <div class="table-wrap">
+            <table class="data-table cost-table">
+              <caption class="sr-only">How many credits each request uses</caption>
+              <thead>
+                <tr><th scope="col">What you ask</th><th scope="col">Credits</th></tr>
+              </thead>
+              <tbody>
+                <tr><th scope="row">A question, typed or spoken</th><td data-label="Credits">1</td></tr>
+                <tr><th scope="row">A question with a screenshot</th><td data-label="Credits">2</td></tr>
+                <tr><th scope="row">Very long inputs, such as a practice debrief</th><td data-label="Credits">2 more</td></tr>
+              </tbody>
+            </table>
+          </div>
+          <p class="cost-note">Credits are used once the answer starts. If an answer fails, or you press Stop before any words appear, its credits come back. Credits never expire, and they work in the Cuewell app once you sign in there.</p>
+        </div>
+      </div>
+    </section>
+
+    <!-- ============ DATA ============ -->
+    <section class="section section--tint" id="data" aria-labelledby="data-title">
+      <div class="wrap">
+        <div class="section-head section-head--split reveal">
+          <div>
+            <p class="eyebrow">Where your data goes</p>
+            <h2 id="data-title" class="h2">One path: through the Cuewell server.</h2>
+          </div>
+          <p class="lede">Your questions go through the Cuewell server to Anthropic for the answer, and the server does not store them. The app has no telemetry. Here is exactly what leaves your computer.</p>
+        </div>
+        <div class="table-wrap reveal">
+          <table class="data-table" role="table">
+            <caption class="sr-only">What Cuewell stores and what it sends through the Cuewell server</caption>
+            <thead role="rowgroup">
+              <tr role="row"><th scope="col" role="columnheader">What</th><th scope="col" role="columnheader">Where it lives</th><th scope="col" role="columnheader">Sent through the Cuewell server</th></tr>
+            </thead>
+            <tbody role="rowgroup">
+              <tr role="row">
+                <th scope="row" role="rowheader">Typed questions and voice transcripts</th>
+                <td role="cell" data-label="Where it lives">In memory for the session</td>
+                <td role="cell" data-label="Sent through the Cuewell server"><span class="tag tag--sent">Sent</span> with recent conversation history (up to about 15 messages for typed questions, 8 for voice)</td>
+              </tr>
+              <tr role="row">
+                <th scope="row" role="rowheader">Screenshots you capture</th>
+                <td role="cell" data-label="Where it lives">In memory while the request runs</td>
+                <td role="cell" data-label="Sent through the Cuewell server"><span class="tag tag--sent">Sent</span> the image itself, without chat history</td>
+              </tr>
+              <tr role="row">
+                <th scope="row" role="rowheader">Interview context: role, company, job description, resume, notes</th>
+                <td role="cell" data-label="Where it lives">On your computer</td>
+                <td role="cell" data-label="Sent through the Cuewell server"><span class="tag tag--sent">Sent</span> with each question, to tailor the answer</td>
+              </tr>
+              <tr role="row">
+                <th scope="row" role="rowheader">Microphone and computer audio</th>
+                <td role="cell" data-label="Where it lives">Transcribed on your computer by the built-in whisper.cpp engine</td>
+                <td role="cell" data-label="Sent through the Cuewell server"><span class="tag tag--local">Stays</span> only the text transcript is sent. Audio never leaves your computer.</td>
+              </tr>
+              <tr role="row">
+                <th scope="row" role="rowheader">Conversation history</th>
+                <td role="cell" data-label="Where it lives">In memory. Cleared on restart or with <span class="kbd-group"><kbd class="sym">⌘</kbd><kbd class="sym">⌥</kbd><kbd class="sym">⇧</kbd><kbd>\</kbd></span></td>
+                <td role="cell" data-label="Sent through the Cuewell server"><span class="tag tag--sent">Sent</span> the recent part, with typed and voice questions</td>
+              </tr>
+              <tr role="row">
+                <th scope="row" role="rowheader">Usage analytics</th>
+                <td role="cell" data-label="Where it lives">None collected by the app</td>
+                <td role="cell" data-label="Sent through the Cuewell server"><span class="tag tag--local">Never</span> no telemetry of any kind</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+        <p class="footnote reveal">The Cuewell server keeps your email, your credit balance and one usage row per answer (time, credits and token counts), never your questions or screenshots.</p>
+        <p class="footnote reveal">This website, not the app, counts anonymous page views with Cloudflare Web Analytics: the page address, referrer, browser and country, with no cookies and no personal data. It isn't used on the account page (where you sign in) or the admin page.</p>
+        <p class="footnote reveal">The <a href="privacy/">privacy policy</a> has the full details: what is kept, by whom and for how long.</p>
+      </div>
+    </section>
+
+    <!-- ============ RESPONSIBLE USE ============ -->
+    <section class="section section--tight" id="responsible" aria-labelledby="responsible-title">
+      <div class="wrap">
+        <div class="notice reveal">
+          <span class="notice-mark" aria-hidden="true"></span>
+          <div>
+            <p class="eyebrow">Use it responsibly</p>
+            <h2 id="responsible-title" class="h3 notice-title">Made for practice, mock interviews and conversations where AI help is allowed.</h2>
+            <p>Many employers do not allow AI assistance in live interviews. Check the rules for each interview before you use it, and follow them.</p>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ============ FAQ ============ -->
+    <section class="section" id="faq" aria-labelledby="faq-title">
+      <div class="wrap faq-grid">
+        <div class="section-head reveal">
+          <p class="eyebrow">FAQ</p>
+          <h2 id="faq-title" class="h2">Questions, answered plainly.</h2>
+        </div>
+        <div class="faq reveal">
+          <details>
+            <summary>Is it free?</summary>
+            <p>Cuewell is free to download. Sign in to the app with your email and your first 10 questions are free. After that, answers use <a href="#pricing">Cuewell credits</a>, sold in packs that never expire.</p>
+          </details>
+          <details>
+            <summary>Which platforms does it support?</summary>
+            <p>macOS 13 (Ventura) or later on Apple silicon or Intel, 64-bit Windows 10 or 11, and 64-bit Linux (AppImage or .deb). On Linux, privacy mode does not work, so the overlay shows in screen shares. See <a href="#download">Download</a> for each file.</p>
+          </details>
+          <details>
+            <summary>How do Windows and Linux differ from macOS?</summary>
+            <p>Shortcuts use Ctrl for ⌘ and Alt for ⌥. There is no menu bar for the overlay, so the app commands (About, updates, Settings, logs, Quit) are in the toolbar's ⋯ menu and the tray icon. Screen-capture protection needs Windows 10 version 2004 or later, and Linux has none. On Linux with Wayland, global shortcuts go through the desktop's shortcuts portal, which may ask you once to allow them, and voice input needs alsa-utils or sox.</p>
+          </details>
+          <details>
+            <summary>What can I change in Settings?</summary>
+            <p>Settings is its own window with sections for General (interview mode, coding language, answer length), Account, About you, Interview context, Voice, Shortcuts, Privacy and appearance, and About. A search box finds any setting, and each change saves as you make it. Open it with <span class="kbd-group" aria-hidden="true"><kbd class="sym">⌘</kbd><kbd>,</kbd></span><span class="sr-only">Command Comma</span>, the gear on the toolbar, or the menu bar or tray icon.</p>
+          </details>
+          <details>
+            <summary>Where is the menu bar or tray icon?</summary>
+            <p>On macOS it sits in the menu bar. On Windows and Linux it is in the system tray. Its menu shows or hides Cuewell, takes a screenshot, opens the chat, Settings or Check for Updates…, and quits. On GNOME, tray icons need an AppIndicator extension; Ubuntu includes one.</p>
+          </details>
+          <details>
+            <summary>Does Cuewell update itself?</summary>
+            <p>No. The macOS build is signed with Cuewell's own certificate and is not Apple-notarized, and the Windows build is not signed with a Windows certificate, so a downloaded build's first launch can show a security warning. Cuewell only tells you when a new release is out. About 15 seconds after launch, at most once a day, it asks GitHub for the latest release and shows a notification if it is newer; click it to open the release page. <strong>Check for Updates…</strong> checks right away. The request names only the app version. To turn off the automatic check, add <code>UPDATE_CHECKS=off</code> to <code>.env</code>.</p>
+          </details>
+          <details>
+            <summary>Can people on a screen share see the overlay?</summary>
+            <p>On macOS and Windows, the windows are excluded from most screen capture and screen sharing, which use the operating system's capture APIs. Some older browser-based sharing can still capture them, and on Linux they are always visible. Treat privacy mode as a convenience, not a guarantee.</p>
+          </details>
+          <details>
+            <summary>Do I need an API key?</summary>
+            <p>No. Sign in to the app with your email and a 6-digit code. Your first 10 questions are free, and after that answers use Cuewell credits.</p>
+          </details>
+          <details>
+            <summary>How do Cuewell credits and refunds work?</summary>
+            <p>A question uses 1 credit, a question with a screenshot uses 2, and very long inputs such as a practice debrief use 2 more. Credits are used once the answer starts. If an answer fails, or you press Stop before any words appear, its credits are refunded automatically. Every new account gets 10 free questions, claimed when you first sign in to the app. Packs are paid in INR by UPI, and credits never expire. Sign in on the <a href="/account/">account page</a> to see your balance or buy more. To get money back for a pack, see the <a href="refunds/">refund policy</a>.</p>
+          </details>
+          <details>
+            <summary>What does it send, and to whom?</summary>
+            <p>Your question or transcript, screenshots you capture, recent history and your interview context go through the Cuewell server to Anthropic for the answer. The server does not store them. Voice is transcribed on your computer, and audio never leaves it. See <a href="#data">Where your data goes</a> for the full list.</p>
+          </details>
+          <details>
+            <summary>Does voice need Python or an internet connection?</summary>
+            <p>No Python. Cuewell includes the whisper.cpp speech engine. The first time, you download one speech model from the setup wizard or Settings: Small (190 MB, recommended, best for Hindi and Hinglish) or Base (60 MB, faster). After that, voice is transcribed on your computer, even offline. Answers still need an internet connection.</p>
+          </details>
+          <details>
+            <summary>Which languages does voice understand?</summary>
+            <p>English, Hindi and Hinglish, or Auto-detect. Pick Hinglish when you mix Hindi and English in one sentence: the transcript comes out in Roman script, such as “Haan, main is approach ko explain karta hoon”, not Devanagari.</p>
+          </details>
+          <details>
+            <summary>Is it allowed in interviews?</summary>
+            <p>It depends on the interview. Many employers do not allow AI help in live interviews. It's built for practice, mock interviews and settings where AI assistance is permitted. Check the rules first.</p>
+          </details>
+          <details>
+            <summary>How do I install it?</summary>
+            <p data-dl-live hidden>Pick the file for your system under <a href="#download">Download</a> and open it. The builds are not notarized by Apple or signed with a Windows certificate, so the first launch can show a security warning; each download card says how to get past it.</p>
+            <p data-dl-soon>Packaged downloads for macOS, Windows and Linux are coming soon.</p>
+          </details>
+        </div>
+      </div>
+    </section>
+
+    <!-- ============ FINAL CTA ============ -->
+    <section class="cta-band" id="download" aria-labelledby="cta-title">
+      <div class="wrap cta-inner reveal">
+        <div class="app-icon app-icon--cta" aria-hidden="true">
+          <div class="app-icon-face">
+            <img src="assets/cuewell-icon-poster.webp" alt="" width="720" height="720" decoding="async" loading="lazy">
+            <!-- No autoplay: main.js starts it when it scrolls into view, so it
+                 costs nothing until then. Without JS the poster shows. -->
+            <video muted playsinline preload="none" width="720" height="720" aria-hidden="true" tabindex="-1" disablepictureinpicture disableremoteplayback>
+              <source src="assets/cuewell-icon-loop.webm" type="video/webm">
+              <source src="assets/cuewell-icon-loop.mp4" type="video/mp4">
+            </video>
+          </div>
+        </div>
+        <h2 id="cta-title" class="cta-title">Walk into your next practice round prepared.</h2>
+        <p class="cta-sub">Free to download. Sign in and your first 10 questions are free.</p>
+        <p class="dl-soon" data-dl-soon role="note">
+          <svg class="ic" aria-hidden="true"><use href="#i-info"/></svg>
+          <span>Downloads are coming soon.</span>
+        </p>
+
+        <!-- File names follow package.json "build". When the version changes,
+             update the data-file values and file names here. Links are built
+             from RELEASES_URL in main.js. -->
+        <div class="dl-grid">
+          <article class="dl-card" id="dl-mac" aria-labelledby="dl-mac-title">
+            <p class="dl-label"><span>01 / macOS</span><span class="dl-tag" data-dl-soon>Coming soon</span></p>
+            <h3 class="dl-title" id="dl-mac-title">macOS</h3>
+            <p class="dl-req">macOS 13 Ventura or later. Apple silicon and Intel.</p>
+            <ul class="dl-files" aria-label="macOS downloads">
+              <li><a class="dl-file dl-file--main" data-file="Cuewell-1.0.18-mac-arm64.dmg" data-dl-id="mac-arm64">
+                <span class="dl-file-text"><span class="dl-file-name">Apple silicon (M1 and later)</span><span class="dl-file-meta">Cuewell-1.0.18-mac-arm64.dmg</span></span>
+              </a></li>
+              <li><a class="dl-file" data-file="Cuewell-1.0.18-mac-x64.dmg" data-dl-id="mac-x64">
+                <span class="dl-file-text"><span class="dl-file-name">Intel</span><span class="dl-file-meta">Cuewell-1.0.18-mac-x64.dmg</span></span>
+              </a></li>
+            </ul>
+            <p class="dl-more" data-dl-live hidden>Also as .zip:
+              <a class="dl-inline" data-file="Cuewell-1.0.18-mac-arm64.zip" aria-label="Apple silicon .zip">Apple silicon</a>,
+              <a class="dl-inline" data-file="Cuewell-1.0.18-mac-x64.zip" aria-label="Intel .zip">Intel</a>
+            </p>
+            <p class="dl-note">
+              <span>Code-signed with Cuewell's own certificate, not Apple-notarized, so macOS may block the first launch. Open System Settings &gt; Privacy &amp; Security and choose <strong>Open Anyway</strong>.</span>
+            </p>
+          </article>
+
+          <article class="dl-card" id="dl-win" aria-labelledby="dl-win-title">
+            <p class="dl-label"><span>02 / Windows</span><span class="dl-tag" data-dl-soon>Coming soon</span></p>
+            <h3 class="dl-title" id="dl-win-title">Windows</h3>
+            <p class="dl-req">Windows 10 or 11, 64-bit. Installer or portable app.</p>
+            <ul class="dl-files" aria-label="Windows downloads">
+              <li><a class="dl-file dl-file--main" data-file="Cuewell-1.0.18-win-x64-setup.exe" data-dl-id="win-setup">
+                <span class="dl-file-text"><span class="dl-file-name">Installer (no admin needed)</span><span class="dl-file-meta">Cuewell-1.0.18-win-x64-setup.exe</span></span>
+              </a></li>
+              <li><a class="dl-file" data-file="Cuewell-1.0.18-win-x64-portable.exe" data-dl-id="win-portable">
+                <span class="dl-file-text"><span class="dl-file-name">Portable (no install)</span><span class="dl-file-meta">Cuewell-1.0.18-win-x64-portable.exe</span></span>
+              </a></li>
+            </ul>
+            <p class="dl-note">
+              <span>Not signed with a Windows certificate, so SmartScreen may say “Windows protected your PC”. Choose <strong>More info</strong>, then <strong>Run anyway</strong>.</span>
+            </p>
+          </article>
+
+          <article class="dl-card" id="dl-linux" aria-labelledby="dl-linux-title">
+            <p class="dl-label"><span>03 / Linux</span><span class="dl-tag" data-dl-soon>Coming soon</span></p>
+            <h3 class="dl-title" id="dl-linux-title">Linux</h3>
+            <p class="dl-req">64-bit (x64), X11 or XWayland. Voice input needs alsa-utils or sox.</p>
+            <ul class="dl-files" aria-label="Linux downloads">
+              <li><a class="dl-file dl-file--main" data-file="Cuewell-1.0.18-linux-x86_64.AppImage" data-dl-id="linux-appimage">
+                <span class="dl-file-text"><span class="dl-file-name">AppImage (most distributions)</span><span class="dl-file-meta">Cuewell-1.0.18-linux-x86_64.AppImage</span></span>
+              </a></li>
+              <li><a class="dl-file" data-file="Cuewell-1.0.18-linux-amd64.deb" data-dl-id="linux-deb">
+                <span class="dl-file-text"><span class="dl-file-name">.deb (Ubuntu, Debian)</span><span class="dl-file-meta">Cuewell-1.0.18-linux-amd64.deb</span></span>
+              </a></li>
+            </ul>
+            <p class="dl-more">Make the AppImage executable before you run it: <code>chmod +x</code>. Some distributions also need libfuse2.</p>
+            <p class="dl-note">
+              <span>No screen-capture protection: the overlay shows in screen shares and recordings. On Wayland, global shortcuts need a recent desktop. The toolbar buttons always work.</span>
+            </p>
+          </article>
+        </div>
+
+        <div class="hero-actions hero-actions--center">
+          <a class="btn btn--dark-outline btn--lg" href="https://github.com/ankit1324/cuewell-releases/issues/new" rel="noopener">Report a problem <svg class="ic" aria-hidden="true"><use href="#i-arrow-up-right"/></svg></a>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer class="site-footer">
+    <div class="wrap footer-inner">
+      <div class="footer-brand">
+        <a class="brand" href="#top" aria-label="Cuewell, back to top">
+          <span class="mark" aria-hidden="true"></span>
+          <span class="brand-name">Cuewell</span>
+        </a>
+        <p>Built by Ankit Chaudhary.</p>
+        <p class="footer-fine">Cuewell includes third-party components under their own licenses; see the License link.</p>
+      </div>
+      <nav class="footer-nav" aria-label="Footer">
+        <div>
+          <p class="footer-h">Product</p>
+          <a href="#features">Features</a>
+          <a href="#everything">All features</a>
+          <a href="#how">How it works</a>
+          <a href="#pricing">Pricing</a>
+          <a href="#faq">FAQ</a>
+        </div>
+        <div>
+          <p class="footer-h">Project</p>
+          
+          <a href="https://github.com/ankit1324/cuewell-releases" rel="noopener">GitHub</a>
+          <a href="#download" data-dl-releases>Releases</a>
+          <a href="https://github.com/ankit1324/cuewell-releases/blob/main/LICENSE" rel="noopener">License</a>
+          <a href="#data">Your data</a>
+          <a href="/account/">Account</a>
+        </div>
+        <div>
+          <p class="footer-h">Help</p>
+          <a href="contact/">Contact</a>
+          <a href="refunds/">Refunds</a>
+          <a href="terms/">Terms</a>
+          <a href="privacy/">Privacy</a>
+          <a href="delivery/">Delivery</a>
+        </div>
+      </nav>
+    </div>
+    <div class="wrap footer-base">
+      <span>© 2026 Ankit Chaudhary</span>
+      <span>Fonts: <a href="assets/fonts/LICENSE-Fraunces.txt">Fraunces</a>, <a href="assets/fonts/LICENSE-InstrumentSans.txt">Instrument Sans</a> and <a href="assets/fonts/LICENSE-JetBrainsMono.txt">JetBrains Mono</a>, SIL OFL 1.1. Icons: <a href="assets/icons/LICENSE-lucide.txt">Lucide</a>, ISC</span>
+    </div>
+  </footer>
+</body>
+</html>
