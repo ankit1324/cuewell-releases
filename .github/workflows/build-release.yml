@@ -503,6 +503,19 @@ jobs:
               *) echo "::error::$app is not signed with the certificate (SHA-1 $sha1)"; exit 1 ;;
             esac
             codesign --verify --deep --strict --verbose=2 "$app"
+            # Hardened runtime (scripts/sign-mac.js) keeps other code from
+            # being injected to use Cuewell's Screen Recording and Microphone
+            # permissions; the microphone needs its entitlement under it.
+            flags=$(codesign -dv "$app" 2>&1 | sed -n 's/^CodeDirectory .*flags=0x[0-9a-f]*(\([^)]*\)).*/\1/p')
+            case ",$flags," in
+              *,runtime,*) ;;
+              *) echo "::error::$app is not signed with hardened runtime (flags: $flags)"; exit 1 ;;
+            esac
+            entitlements=$(codesign -d --entitlements - --xml "$app" 2>/dev/null)
+            for key in com.apple.security.cs.allow-jit com.apple.security.device.audio-input; do
+              grep -qF "<key>$key</key>" <<<"$entitlements" \
+                || { echo "::error::$app lacks the $key entitlement"; exit 1; }
+            done
             server="$app/Contents/Resources/whisper/whisper-server"
             codesign --verify --strict "$server"
             server_req="$(codesign -d -r- "$server" 2>&1)"
@@ -513,6 +526,39 @@ jobs:
             echo "::error::No Cuewell.app in dist"
             exit 1
           fi
+
+      # A signed app must start: a signing or entitlement mistake under
+      # hardened runtime makes it exit at once (for example a framework that
+      # library validation refuses). The app for this runner's architecture
+      # runs for 20 s with an empty profile, before anything is published.
+      - name: Launch the signed app (macOS)
+        if: matrix.whisper_platform == 'darwin' && steps.mac-sign.outputs.signed == 'true'
+        shell: bash
+        run: |
+          host=$(uname -m)
+          app=""
+          while IFS= read -r candidate; do
+            if [ "$(lipo -archs "$candidate/Contents/MacOS/Cuewell")" = "$host" ]; then app="$candidate"; break; fi
+          done < <(find dist -maxdepth 2 -type d -name Cuewell.app)
+          if [ -z "$app" ]; then
+            echo "::error::No $host Cuewell.app in dist"
+            exit 1
+          fi
+          profile=$(mktemp -d)
+          "$app/Contents/MacOS/Cuewell" --user-data-dir="$profile" > launch.log 2>&1 &
+          pid=$!
+          sleep 20
+          if ! kill -0 "$pid" 2>/dev/null; then
+            status=0
+            wait "$pid" || status=$?
+            cat launch.log
+            echo "::error::$app exited (status $status) within 20 s of starting"
+            exit 1
+          fi
+          echo "$app is running after 20 s"
+          pkill -P "$pid" || true
+          kill "$pid" || true
+          rm -rf "$profile" launch.log
 
       # The packaged app must contain whisper-server under resources/whisper
       # and it must start. Output goes to a file: piping --help into head
