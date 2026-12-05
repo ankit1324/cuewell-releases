@@ -1,0 +1,284 @@
+name: CI
+
+# The tests and lint of Cuewell, run in the PUBLIC repository
+# ankit1324/cuewell-releases, where Actions minutes are free. The source
+# repository, ankit1324/cuewell, is private: there every minute is billed (a
+# macOS minute counts as 10, Windows as 2), so no workflow runs there on its
+# own.
+#
+# The source of this file is .github/public/ci.yml in ankit1324/cuewell. It
+# is deployed, unchanged, to .github/workflows/ci.yml on the main branch of
+# ankit1324/cuewell-releases by scripts/deploy-public-workflows.sh (README >
+# Releases).
+#
+# It runs only by workflow_dispatch, with the full commit SHA to test:
+# scripts/ci.sh on the owner's Mac starts it, or someone with write access
+# here runs it by hand. There is no pull_request, push or other trigger, so a
+# fork's pull request can never run it with this repository's secrets.
+#
+# The run's title is "CI <sha>" (run-name below). The release gate in
+# build-release.yml (and scripts/ci.sh and scripts/release.sh) find a
+# commit's run by that exact title, so keep it as it is.
+#
+# Every job runs npm, so a malicious dependency could run any code in it,
+# also for a commit not merged yet: the GITHUB_TOKEN is read-only, the npm
+# cache these jobs save is never restored by build-release.yml, and SOURCE_TOKEN (Contents: read on
+# ankit1324/cuewell only) reaches the Checkout step only, a plain `git fetch`
+# copied from build-release.yml's build job, with no post step after npm.
+# Run logs here are public: test names and their output are visible to
+# anyone, the source is not.
+
+run-name: CI ${{ inputs.sha }}
+
+on:
+  workflow_dispatch:
+    inputs:
+      sha:
+        description: Full commit SHA in ankit1324/cuewell to test
+        required: true
+        type: string
+
+# Read-only: the tests never publish or write anything. No job asks for more.
+permissions:
+  contents: read
+
+# One run per commit at a time: a second run waits instead of cancelling the
+# first, whose result the release gate may need. (GitHub keeps only one
+# waiting run per group: a third run for the same commit cancels the waiting
+# one.)
+concurrency:
+  group: ci-${{ inputs.sha }}
+  cancel-in-progress: false
+
+jobs:
+  test:
+    name: Test (${{ matrix.os }}, Node ${{ matrix.node }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest, windows-latest]
+        # The minimum in package.json "engines", and the latest 22.x.
+        node: ['22.12', '22']
+
+    steps:
+      # Only the workflow on main runs, so a stale or unreviewed copy on
+      # another branch never produces a run the release gate accepts.
+      - name: Check this runs from main
+        shell: bash
+        env:
+          REF: ${{ github.ref }}
+        run: |
+          if [ "$REF" != refs/heads/main ]; then
+            printf '::error::This workflow runs from %q, not main. Run it from main (Use workflow from: main).\n' "$REF"
+            exit 1
+          fi
+
+      # Secrets cannot be tested in `if:`; this reads only whether it is set.
+      - name: Check SOURCE_TOKEN is set
+        shell: bash
+        env:
+          HAS_SOURCE_TOKEN: ${{ secrets.SOURCE_TOKEN != '' }}
+        run: |
+          if [ "$HAS_SOURCE_TOKEN" != "true" ]; then
+            echo "::error::SOURCE_TOKEN is not set. Add a fine-grained token with Contents: read on ankit1324/cuewell only as a secret of this repository (README > Releases)."
+            exit 1
+          fi
+
+      # The same step as build-release.yml's build job: a plain `git fetch`,
+      # so no action post step gets the token after npm.
+      - name: Checkout
+        id: checkout
+        shell: bash
+        env:
+          SHA: ${{ inputs.sha }}
+          SOURCE_TOKEN: ${{ secrets.SOURCE_TOKEN }}
+        run: |
+          set -euo pipefail
+          if ! printf '%s' "$SHA" | grep -Eq '^[0-9a-f]{40}$'; then
+            echo "::error::Bad commit SHA: $SHA"
+            exit 1
+          fi
+          AUTH="$(printf 'x-access-token:%s' "$SOURCE_TOKEN" | base64 | tr -d '\r\n')"
+          echo "::add-mask::$AUTH"
+          git init -q .
+          git remote add origin https://github.com/ankit1324/cuewell.git
+          GIT_CONFIG_COUNT=1 \
+            GIT_CONFIG_KEY_0='http.https://github.com/.extraheader' \
+            GIT_CONFIG_VALUE_0="AUTHORIZATION: basic $AUTH" \
+            git fetch -q --no-tags --depth 1 origin "$SHA"
+          git checkout -q --detach FETCH_HEAD
+          test "$(git rev-parse HEAD)" = "$SHA"
+          # Nothing that holds the token may stay on disk.
+          if git config --list --show-origin | grep -qi extraheader; then
+            echo "::error::A credential was left in git config."
+            exit 1
+          fi
+
+      - name: Setup Node.js
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: ${{ matrix.node }}
+          cache: 'npm'
+
+      # --ignore-scripts: the tests run in plain Node and never start Electron,
+      # so the Electron download and electron-builder's postinstall are skipped.
+      - name: Install dependencies
+        run: npm ci --ignore-scripts
+
+      - name: Run tests
+        run: npm test
+
+  # Git on Windows checks text files out with CRLF (core.autocrlf), so a test
+  # that matches source text against \n fails there only. This Linux job
+  # checks the files out the same way.
+  test-crlf:
+    name: Test (CRLF checkout)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+
+    steps:
+      - name: Check this runs from main
+        shell: bash
+        env:
+          REF: ${{ github.ref }}
+        run: |
+          if [ "$REF" != refs/heads/main ]; then
+            printf '::error::This workflow runs from %q, not main. Run it from main (Use workflow from: main).\n' "$REF"
+            exit 1
+          fi
+
+      - name: Check SOURCE_TOKEN is set
+        shell: bash
+        env:
+          HAS_SOURCE_TOKEN: ${{ secrets.SOURCE_TOKEN != '' }}
+        run: |
+          if [ "$HAS_SOURCE_TOKEN" != "true" ]; then
+            echo "::error::SOURCE_TOKEN is not set. Add a fine-grained token with Contents: read on ankit1324/cuewell only as a secret of this repository (README > Releases)."
+            exit 1
+          fi
+
+      - name: Check out text files with CRLF
+        run: git config --global core.autocrlf true
+
+      - name: Checkout
+        id: checkout
+        shell: bash
+        env:
+          SHA: ${{ inputs.sha }}
+          SOURCE_TOKEN: ${{ secrets.SOURCE_TOKEN }}
+        run: |
+          set -euo pipefail
+          if ! printf '%s' "$SHA" | grep -Eq '^[0-9a-f]{40}$'; then
+            echo "::error::Bad commit SHA: $SHA"
+            exit 1
+          fi
+          AUTH="$(printf 'x-access-token:%s' "$SOURCE_TOKEN" | base64 | tr -d '\r\n')"
+          echo "::add-mask::$AUTH"
+          git init -q .
+          git remote add origin https://github.com/ankit1324/cuewell.git
+          GIT_CONFIG_COUNT=1 \
+            GIT_CONFIG_KEY_0='http.https://github.com/.extraheader' \
+            GIT_CONFIG_VALUE_0="AUTHORIZATION: basic $AUTH" \
+            git fetch -q --no-tags --depth 1 origin "$SHA"
+          git checkout -q --detach FETCH_HEAD
+          test "$(git rev-parse HEAD)" = "$SHA"
+          # Nothing that holds the token may stay on disk.
+          if git config --list --show-origin | grep -qi extraheader; then
+            echo "::error::A credential was left in git config."
+            exit 1
+          fi
+
+      # Without CRLF in the checkout this job proves nothing. Shell scripts
+      # stay LF (.gitattributes): bash cannot run them with CRLF.
+      - name: Check the line endings
+        shell: bash
+        run: |
+          if ! grep -q $'\r$' main.js; then
+            echo "::error::main.js was checked out without CRLF line endings, so core.autocrlf did not apply"
+            exit 1
+          fi
+          if grep -q $'\r' setup.sh; then
+            echo "::error::setup.sh was checked out with CRLF line endings; .gitattributes must keep *.sh LF"
+            exit 1
+          fi
+          echo "main.js has CRLF line endings and setup.sh has LF"
+
+      - name: Setup Node.js
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: '22'
+          cache: 'npm'
+
+      - name: Install dependencies
+        run: npm ci --ignore-scripts
+
+      - name: Run tests
+        run: npm test
+
+  lint:
+    name: Lint
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+
+    steps:
+      - name: Check this runs from main
+        shell: bash
+        env:
+          REF: ${{ github.ref }}
+        run: |
+          if [ "$REF" != refs/heads/main ]; then
+            printf '::error::This workflow runs from %q, not main. Run it from main (Use workflow from: main).\n' "$REF"
+            exit 1
+          fi
+
+      - name: Check SOURCE_TOKEN is set
+        shell: bash
+        env:
+          HAS_SOURCE_TOKEN: ${{ secrets.SOURCE_TOKEN != '' }}
+        run: |
+          if [ "$HAS_SOURCE_TOKEN" != "true" ]; then
+            echo "::error::SOURCE_TOKEN is not set. Add a fine-grained token with Contents: read on ankit1324/cuewell only as a secret of this repository (README > Releases)."
+            exit 1
+          fi
+
+      - name: Checkout
+        id: checkout
+        shell: bash
+        env:
+          SHA: ${{ inputs.sha }}
+          SOURCE_TOKEN: ${{ secrets.SOURCE_TOKEN }}
+        run: |
+          set -euo pipefail
+          if ! printf '%s' "$SHA" | grep -Eq '^[0-9a-f]{40}$'; then
+            echo "::error::Bad commit SHA: $SHA"
+            exit 1
+          fi
+          AUTH="$(printf 'x-access-token:%s' "$SOURCE_TOKEN" | base64 | tr -d '\r\n')"
+          echo "::add-mask::$AUTH"
+          git init -q .
+          git remote add origin https://github.com/ankit1324/cuewell.git
+          GIT_CONFIG_COUNT=1 \
+            GIT_CONFIG_KEY_0='http.https://github.com/.extraheader' \
+            GIT_CONFIG_VALUE_0="AUTHORIZATION: basic $AUTH" \
+            git fetch -q --no-tags --depth 1 origin "$SHA"
+          git checkout -q --detach FETCH_HEAD
+          test "$(git rev-parse HEAD)" = "$SHA"
+          # Nothing that holds the token may stay on disk.
+          if git config --list --show-origin | grep -qi extraheader; then
+            echo "::error::A credential was left in git config."
+            exit 1
+          fi
+
+      - name: Setup Node.js
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: '22'
+          cache: 'npm'
+
+      - name: Install dependencies
+        run: npm ci --ignore-scripts
+
+      - name: Run ESLint
+        run: npm run lint
