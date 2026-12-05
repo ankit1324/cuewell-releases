@@ -923,17 +923,34 @@ jobs:
               if (no) { print "### Other Changes"; print ""; for(i=1;i<=no;i++) print o[i]; print "" }
             }' > CHANGELOG_SECTION.md
 
-          {
-            echo "### Summary"
-            echo ""
-            if [ -n "$PREV_TAG" ]; then
-              echo "This release includes **${COMMIT_COUNT} commits** since ${PREV_TAG}."
-            else
-              echo "First release of Cuewell — **${COMMIT_COUNT} commits**."
-            fi
-            echo ""
-            cat CHANGELOG_SECTION.md
-          } > WHATS_CHANGED.md
+          # The release notes are this version's section of CHANGELOG.md,
+          # without the "(#N)" numbers: they name pull requests of the private
+          # source repository, and here they would link to this one's. A
+          # version without a section gets the commit list, with a warning.
+          VERSION="${CURRENT_TAG#v}"
+          NOTES_AWK='/^## / { if (on) exit; if ($0 == "## " v || index($0, "## " v " ") == 1) { on = 1; next } }
+          on { gsub(/ \(#[0-9]+(, #[0-9]+)*\)/, ""); print }'
+          : > NOTES_SECTION.md
+          if [ -f CHANGELOG.md ]; then
+            awk -v v="$VERSION" "$NOTES_AWK" CHANGELOG.md | sed -e '/./,$!d' > NOTES_SECTION.md
+          fi
+          if grep -q '[^[:space:]]' NOTES_SECTION.md; then
+            echo "Release notes: the $VERSION section of CHANGELOG.md"
+            cp NOTES_SECTION.md WHATS_CHANGED.md
+          else
+            echo "::warning::CHANGELOG.md has no section for $VERSION, so the release notes list the commits"
+            {
+              echo "### Summary"
+              echo ""
+              if [ -n "$PREV_TAG" ]; then
+                echo "This release includes **${COMMIT_COUNT} commits** since ${PREV_TAG}."
+              else
+                echo "First release of Cuewell — **${COMMIT_COUNT} commits**."
+              fi
+              echo ""
+              cat CHANGELOG_SECTION.md
+            } > WHATS_CHANGED.md
+          fi
 
           # Write combined body to file (multiline-safe). The heredoc is quoted
           # so backticks stay literal; __REPO_URL__ is filled in afterwards.
@@ -959,7 +976,7 @@ jobs:
 
           ## First run
 
-          Cuewell opens a setup wizard on first launch. Choose an AI provider (Gemini, Claude, OpenAI, OpenRouter, Groq, DeepSeek or a local Ollama model), enter its key, and optionally set up voice input.
+          Cuewell opens a setup wizard on first launch. Sign in with your email to get free questions, and optionally set up voice input.
 
           ## Local voice (offline)
 
