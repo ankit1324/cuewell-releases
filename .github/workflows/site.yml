@@ -1,0 +1,84 @@
+name: Website
+
+# Publishes the landing page in website/ of the private source repository
+# (https://cuewell.chaudharyankit.in/) from this repository's gh-pages
+# branch. The download links are set to this repository's latest release, so
+# they always name files the release has. Runs only by hand or from
+# scripts/publish-site.sh in ankit1324/cuewell, after a website/ change; a
+# release updates the site on its own (the site job of build-release.yml,
+# which this job copies step for step).
+#
+# The source of this file is .github/public/site.yml in ankit1324/cuewell. It
+# is deployed, unchanged, to .github/workflows/site.yml on the main branch of
+# ankit1324/cuewell-releases by scripts/deploy-public-workflows.sh (README >
+# Releases).
+#
+# It runs no npm: SOURCE_TOKEN checks out the source's main with
+# actions/checkout and persist-credentials: false, and the two site scripts
+# are plain bash. Publishing uses this job's own GITHUB_TOKEN.
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  site:
+    name: Update website
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+      # Only to ask Pages to build: a push made with GITHUB_TOKEN may not
+      # start a Pages build on its own.
+      pages: write
+    # Serialized with the site job of build-release.yml (same group).
+    concurrency:
+      group: website-gh-pages
+      cancel-in-progress: false
+    env:
+      RELEASES_REPO: ${{ github.repository }}
+      SITE_DOMAIN: cuewell.chaudharyankit.in
+    steps:
+      # Only the workflow on main publishes, so a stale or unreviewed copy on
+      # another branch never pushes gh-pages.
+      - name: Check this runs from main
+        shell: bash
+        env:
+          REF: ${{ github.ref }}
+        run: |
+          if [ "$REF" != refs/heads/main ]; then
+            printf '::error::This workflow runs from %q, not main. Run it from main (Use workflow from: main).\n' "$REF"
+            exit 1
+          fi
+
+      # The site always comes from the source repository's default branch.
+      - name: Checkout source
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          repository: ankit1324/cuewell
+          ref: main
+          token: ${{ secrets.SOURCE_TOKEN }}
+          persist-credentials: false
+
+      - name: Build site
+        id: site
+        env:
+          SITE_TOKEN: ${{ github.token }}
+        run: bash scripts/site-build.sh
+
+      - name: Push to gh-pages
+        env:
+          SITE_TOKEN: ${{ github.token }}
+          SITE_DIR: ${{ steps.site.outputs.dir }}
+          VERSION: ${{ steps.site.outputs.version }}
+        run: bash scripts/site-push.sh
+
+      - name: Request a Pages build
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if ! gh api -X POST "repos/$GITHUB_REPOSITORY/pages/builds" --silent; then
+            echo "::warning::Could not request a Pages build. The site is on gh-pages; Pages may still build it from the push. Check Settings > Pages."
+          fi
