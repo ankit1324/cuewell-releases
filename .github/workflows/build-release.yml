@@ -7,20 +7,29 @@ name: Build & Release
 # The source of this file is .github/public/build-release.yml in the private
 # repository ankit1324/cuewell. It is deployed by copying it, unchanged, to
 # .github/workflows/build-release.yml on the main branch of
-# ankit1324/cuewell-releases. The copy must be identical, byte for byte: the
-# private release workflow compares the two before it starts a build, and
-# refuses to start one while they differ (README > Releases).
+# ankit1324/cuewell-releases. The copy must be identical, byte for byte:
+# scripts/release.sh compares the two before it starts a build, and refuses
+# to start one while they differ. scripts/deploy-public-workflows.sh deploys
+# it (README > Releases).
 #
-# It runs only when started on purpose: a pushed tag in the private
-# repository passes the Test workflow there and then sends the
-# repository_dispatch event build-release with { tag, sha }; or someone with
-# write access here runs it by hand (Run workflow) with the same two values,
-# to retry a release. There is no pull_request, push or other trigger, so a
-# fork's pull request can never run it with this repository's secrets. Both
-# triggers build the commit and publish the release here, marked latest:
-# installed apps check this repository for updates, and the website links to
-# its files. The tag and commit are read only through `env:` and checked in
-# the first job; later jobs take them from its outputs.
+# It runs only when started on purpose, with workflow_dispatch: the owner's
+# scripts/release.sh in the private repository pushes the tag there and then
+# starts this workflow with { tag, sha } (`gh workflow run`, with the
+# owner's own token); or someone with write access here runs it by hand
+# (Run workflow) with the same two values, to retry a release. There is no
+# pull_request, push or other trigger, so a fork's pull request can never
+# run it with this repository's secrets. Either way it builds the commit and
+# publishes the release here, marked latest: installed apps check this
+# repository for updates, and the website links to its files. The tag and
+# commit are read only through `env:` and checked in the first job; later
+# jobs take them from its outputs.
+#
+# The release gate: the prepare job refuses a commit unless the CI workflow
+# here (ci.yml, the source of which is .github/public/ci.yml) has a
+# successful run titled "CI <sha>" from workflow_dispatch on main. That
+# replaces the private repository's own test check, whose minutes are
+# billed. No token kept in the private repository is used anywhere: no
+# workflow there runs on its own.
 #
 # Secrets (in this repository): SOURCE_TOKEN, a fine-grained token with
 # Contents: read on ankit1324/cuewell only, to check out the source;
@@ -68,7 +77,8 @@ name: Build & Release
 #    marked latest, and deletes the cache entries. Then the site job rebuilds
 #    the website onto this repository's gh-pages branch.
 #
-# Before the builds, the prepare job checks the tag and commit, refuses a tag
+# Before the builds, the prepare job checks the tag and commit, refuses a
+# commit without a successful CI run (the release gate, above) and a tag
 # that already has a published release here, and creates (or reuses) the
 # draft. It runs no npm and no action. A draft is visible only to people with
 # write access to this repository; users, the website and the app's update
@@ -81,11 +91,12 @@ name: Build & Release
 # key. (A cache entry cannot be overwritten: rerunning a build that already
 # saved only warns, and stage uses the entry it saved first.)
 
+# The release gate and scripts/release.sh find a run by this title.
+run-name: Release ${{ inputs.tag }}
+
 on:
-  repository_dispatch:
-    types: [build-release]
-  # To retry a release by hand: the same tag and commit the private release
-  # workflow sent.
+  # Started by scripts/release.sh, or by hand to retry a release: the tag
+  # and the commit it points to.
   workflow_dispatch:
     inputs:
       tag:
@@ -100,7 +111,7 @@ on:
 # One run per tag at a time: two runs for one tag would share the draft
 # release, and each would publish the other's files.
 concurrency:
-  group: release-${{ github.event.client_payload.tag || inputs.tag }}
+  group: release-${{ inputs.tag }}
   cancel-in-progress: false
 
 # Read-only by default. Only jobs that run no npm can write: prepare and
@@ -110,22 +121,30 @@ permissions:
   contents: read
 
 jobs:
-  # Checks the tag and commit, then creates (or reuses) the draft release the
-  # stage jobs upload the installers to; see the top of the file. It runs no
-  # npm and no action: one script.
+  # Checks the tag and commit and the release gate (a passing CI run for the
+  # commit), then creates (or reuses) the draft release the stage jobs upload
+  # the installers to; see the top of the file. It runs no npm and no
+  # action: one script.
   prepare:
     name: Create draft release
     runs-on: ubuntu-latest
     timeout-minutes: 10
+    # actions: read only for the release gate (this repository's CI runs).
     permissions:
       contents: write
+      actions: read
     outputs:
       tag: ${{ steps.prepare.outputs.tag }}
       sha: ${{ steps.prepare.outputs.sha }}
     steps:
-      # Only the workflow on main runs a release: repository_dispatch always
+      # Only the workflow on main runs a release: scripts/release.sh always
       # runs it from main, and a run by hand must choose main too, so a stale
       # or unreviewed copy on another branch never publishes.
+      # The release gate: a successful run of ci.yml here, started by
+      # workflow_dispatch from main, titled "CI <sha>" (ci.yml's run-name).
+      # scripts/ci.sh starts one. The title is matched exactly, so a run for
+      # another commit never counts; SHA is checked to be 40 hex digits
+      # before it goes into the filter.
       # The tag does not exist here until the release is published, so the
       # draft targets main (no --verify-tag), as the published releases did.
       # The releases list includes drafts (with this job's token); the tag
@@ -136,8 +155,8 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           REPO: ${{ github.repository }}
-          TAG: ${{ github.event.client_payload.tag || inputs.tag }}
-          SHA: ${{ github.event.client_payload.sha || inputs.sha }}
+          TAG: ${{ inputs.tag }}
+          SHA: ${{ inputs.sha }}
           REF: ${{ github.ref }}
         run: |
           if [ "$REF" != refs/heads/main ]; then
@@ -153,6 +172,13 @@ jobs:
             printf '::error::Commit %q is not a full 40-character SHA\n' "$SHA"
             exit 1
           fi
+          ci_runs=$(gh api --paginate "repos/$REPO/actions/workflows/ci.yml/runs?event=workflow_dispatch&branch=main&status=success&per_page=100" \
+            --jq ".workflow_runs[] | select(.display_title == \"CI $SHA\" and .event == \"workflow_dispatch\" and .head_branch == \"main\" and .conclusion == \"success\") | .html_url")
+          if [ -z "$ci_runs" ]; then
+            echo "::error::No successful CI run for $SHA. Run scripts/ci.sh $SHA from ankit1324/cuewell first."
+            exit 1
+          fi
+          echo "CI passed for $SHA: $(head -n 1 <<<"$ci_runs")"
           # One line per release with this tag: "true" for a draft, "false"
           # for a published one.
           states=$(gh api --paginate "repos/$REPO/releases?per_page=100" --jq ".[] | select(.tag_name == \"$TAG\") | .draft")
@@ -291,10 +317,12 @@ jobs:
 
       - name: Setup Node.js
         uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        # No npm cache: ci.yml saves npm cache entries from main's scope for
+        # any commit scripts/ci.sh tests, merged or not, and this job holds
+        # the signing secrets. npm ci downloads every package instead.
         with:
           # package.json requires Node 22.12 or newer; '22' is the latest 22.x.
           node-version: '22'
-          cache: 'npm'
 
       - name: Install dependencies
         run: npm ci
@@ -758,8 +786,8 @@ jobs:
       # 'true' once the release is published.
       public: ${{ steps.publish.outcome == 'success' }}
     steps:
-      # The tag exists in the source repository (its push started the
-      # release), so its history gives the changelog.
+      # The tag exists in the source repository (scripts/release.sh pushed
+      # it before it started this run), so its history gives the changelog.
       - name: Checkout source (full history for changelog)
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
@@ -772,7 +800,7 @@ jobs:
 
       # A run by hand names the tag and the commit separately; the release
       # must be the commit the tag names in the source repository, which is
-      # the one the private workflow tested and the builds built.
+      # the one the CI gate checked and the builds built.
       - name: Check the tag names the built commit
         shell: bash
         env:
@@ -1036,7 +1064,7 @@ jobs:
 
   # The website's download links name the files of one version. Rebuild it as
   # soon as the release is out, so "latest" and the links agree. The same
-  # scripts as the source repository's pages.yml, from its default branch,
+  # scripts as this repository's site.yml, from the source's default branch,
   # with this job's GITHUB_TOKEN: it reads the latest release here and
   # force-pushes the site to this repository's gh-pages branch only. No npm.
   site:
