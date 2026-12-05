@@ -556,9 +556,14 @@ jobs:
             exit 1
           fi
           echo "$app is running after 20 s"
+          # Stop the app and its helpers, crashpad_handler included (it is not
+          # the app's child); all carry the profile path. Electron still writes
+          # to the profile while it stops, so removing it is best effort.
+          pkill -f -- "--user-data-dir=$profile" || true
           pkill -P "$pid" || true
-          kill "$pid" || true
-          rm -rf "$profile" launch.log
+          kill "$pid" 2>/dev/null || true
+          wait "$pid" 2>/dev/null || true
+          rm -rf "$profile" launch.log 2>/dev/null || true
 
       # The packaged app must contain whisper-server under resources/whisper
       # and it must start. Output goes to a file: piping --help into head
