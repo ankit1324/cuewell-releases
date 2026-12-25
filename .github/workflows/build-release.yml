@@ -20,9 +20,11 @@ name: Build & Release
 # pull_request, push or other trigger, so a fork's pull request can never
 # run it with this repository's secrets. Either way it builds the commit and
 # publishes the release here, marked latest: installed apps check this
-# repository for updates, and the website links to its files. The tag and
-# commit are read only through `env:` and checked in the first job; later
-# jobs take them from its outputs.
+# repository for updates, and the website links to its files. A prerelease
+# tag (v1.2.3-beta.1) is published as a prerelease, never marked latest, so
+# both stay on the last release. The tag and commit are read only through
+# `env:` and checked in the first job; later jobs take them from its
+# outputs.
 #
 # The release gate: the prepare job refuses a commit unless the CI workflow
 # here (ci.yml, the source of which is .github/public/ci.yml) has a
@@ -34,8 +36,10 @@ name: Build & Release
 # Secrets (in this repository): SOURCE_TOKEN, a fine-grained token with
 # Contents: read on ankit1324/cuewell only, to check out the source;
 # MAC_SELF_SIGN_P12 and MAC_SELF_SIGN_PASSWORD, to sign the macOS builds
-# (README > Signing macOS builds). Publishing uses only each job's own
-# GITHUB_TOKEN, which expires when the job ends.
+# (README > Signing macOS builds). Without either signing secret the build
+# stops: an ad-hoc signed update would lose users' Screen Recording
+# permission. Publishing uses only each job's own GITHUB_TOKEN, which
+# expires when the job ends.
 #
 # A free plan has 500 MB of Actions artifact storage, while one release is
 # about 1 GB, so the installers go from the builds to the release through the
@@ -53,7 +57,13 @@ name: Build & Release
 #    but code from a dependency can reach a job's secrets in other ways (the
 #    runner's own files and memory). So SOURCE_TOKEN must be read-only, on
 #    ankit1324/cuewell only, with a short expiry: it can read the whole
-#    private repository, not only the commit this job builds.
+#    private repository, not only the commit this job builds. The macOS
+#    signing certificate is kept as far from package code as signing inside
+#    electron-builder allows: `npm ci --ignore-scripts` runs no package's
+#    install script, so no package code runs before the certificate is
+#    imported, right before the build; its key cannot be exported, and its
+#    keychain is deleted after the build. electron-builder and its
+#    dependencies still run while the key is there.
 #
 # 2. stage: extracts the untrusted cache entry, holds a short-lived token, and
 #    is hardened. actions/cache unpacks with `tar -P`, which allows absolute
@@ -73,9 +83,11 @@ name: Build & Release
 #
 # 3. release: never extracts anything a build made. It has no cache step at
 #    all and runs no npm. It downloads the installers from the draft over the
-#    API as plain files, adds the checksums, publishes the draft in place,
-#    marked latest, and deletes the cache entries. Then the site job rebuilds
-#    the website onto this repository's gh-pages branch.
+#    API as plain files, checks that every file the website links to is
+#    there, adds the checksums, publishes the draft in place, marked latest
+#    (a prerelease as a prerelease, never latest), and deletes the cache
+#    entries. Then, unless it was a prerelease, the site job rebuilds the
+#    website onto this repository's gh-pages branch.
 #
 # Before the builds, the prepare job checks the tag and commit, refuses a
 # commit without a successful CI run (the release gate, above) and a tag
@@ -324,8 +336,15 @@ jobs:
           # package.json requires Node 22.12 or newer; '22' is the latest 22.x.
           node-version: '22'
 
+      # --ignore-scripts: no package's install script runs, so no package
+      # code runs before the macOS signing certificate is imported (a script
+      # could leave a process behind that waits for it). The build needs
+      # none: electron-builder downloads Electron and rebuilds native
+      # production dependencies itself as it packs (Cuewell has none), which
+      # is what package.json's postinstall (install-app-deps) does. ci.yml
+      # installs the same way.
       - name: Install dependencies
-        run: npm ci
+        run: npm ci --ignore-scripts
 
       # electron-builder names artifacts after package.json's version
       # (Cuewell-1.0.0-win-x64-setup.exe). Match it to the tag (v1.2.3) so
@@ -366,8 +385,10 @@ jobs:
       #
       # The secrets reach this step only (not the build, which runs npm
       # scripts). Secrets cannot be tested in `if:`, so the script checks
-      # them: without MAC_SELF_SIGN_P12 the build stays ad-hoc signed, as
-      # before, and the run shows a warning.
+      # them. Every run of this workflow publishes a release, and an ad-hoc
+      # signed one would make users allow Screen Recording again, so without
+      # MAC_SELF_SIGN_P12 or MAC_SELF_SIGN_PASSWORD the build stops. Builds
+      # made anywhere else (npm run build:mac) stay ad-hoc signed.
       - name: Import macOS signing certificate
         id: mac-sign
         if: matrix.whisper_platform == 'darwin'
@@ -377,11 +398,12 @@ jobs:
           MAC_SELF_SIGN_PASSWORD: ${{ secrets.MAC_SELF_SIGN_PASSWORD }}
           IDENTITY: Cuewell Self-Signed
         run: |
-          if [ -z "$MAC_SELF_SIGN_P12" ]; then
-            echo "::warning::MAC_SELF_SIGN_P12 is not set, so the macOS build is ad-hoc signed and users lose the Screen Recording permission with every update. See README > Signing macOS builds."
-            echo "signed=false" >> "$GITHUB_OUTPUT"
-            exit 0
-          fi
+          for name in MAC_SELF_SIGN_P12 MAC_SELF_SIGN_PASSWORD; do
+            if [ -z "${!name}" ]; then
+              echo "::error::$name is not set, so nothing is released: an ad-hoc signed macOS build looks like another app to macOS, and users would have to allow Screen Recording again. Add the secret (README > Signing macOS builds), then re-run this workflow."
+              exit 1
+            fi
+          done
           keychain="$RUNNER_TEMP/cuewell-signing.keychain-db"
           p12="$RUNNER_TEMP/cuewell-signing.p12"
           cert="$RUNNER_TEMP/cuewell-signing.cer.pem"
@@ -391,7 +413,9 @@ jobs:
           # No auto-lock while the build runs.
           security set-keychain-settings "$keychain"
           security unlock-keychain -p "$keychain_password" "$keychain"
-          security import "$p12" -k "$keychain" -P "$MAC_SELF_SIGN_PASSWORD" -T /usr/bin/codesign
+          # -x: the private key cannot be exported, so code that runs during
+          # the build can at most sign with it while the keychain exists.
+          security import "$p12" -k "$keychain" -P "$MAC_SELF_SIGN_PASSWORD" -T /usr/bin/codesign -x
           rm -f "$p12"
           # Lets codesign use the key without a (headless, so hanging) prompt.
           security set-key-partition-list -S apple-tool:,apple: -s -k "$keychain_password" "$keychain" > /dev/null
@@ -477,9 +501,15 @@ jobs:
           fi
           rm -f asar-list.txt asar-dev.txt
 
-      # Signed builds: each app and its whisper-server carry the
-      # certificate's requirement and pass a strict check. Ad-hoc builds
-      # (no secret) only get a warning.
+      # Resume upload runs in a helper process that sees only
+      # app.asar.unpacked: read a PDF and a Word file with it.
+      - name: Check the packaged resume reader
+        shell: bash
+        run: node scripts/check-packaged-resume-reader.js dist
+
+      # Each app and its whisper-server must carry the certificate's
+      # requirement and pass a strict check. An ad-hoc build fails here too,
+      # should the import step ever let one through.
       - name: Verify macOS code signature
         if: matrix.whisper_platform == 'darwin'
         shell: bash
@@ -494,8 +524,8 @@ jobs:
             requirement=$(codesign -d -r- "$app" 2>&1 | sed -n 's/^designated => //p')
             echo "$app: $requirement"
             if [ "$SIGNED" != "true" ]; then
-              echo "::warning::$app is ad-hoc signed: Screen Recording permission will not survive the next update"
-              continue
+              echo "::error::$app is ad-hoc signed: users would have to allow Screen Recording again after this update"
+              exit 1
             fi
             case "$requirement" in
               "identifier \"com.ankitchaudhary.cuewell\" and certificate leaf = H\"$sha1\""|\
@@ -531,8 +561,10 @@ jobs:
       # hardened runtime makes it exit at once (for example a framework that
       # library validation refuses). The app for this runner's architecture
       # runs for 20 s with an empty profile, before anything is published.
+      # Every macOS build is signed (the import step stops the run
+      # otherwise), so this never skips.
       - name: Launch the signed app (macOS)
-        if: matrix.whisper_platform == 'darwin' && steps.mac-sign.outputs.signed == 'true'
+        if: matrix.whisper_platform == 'darwin'
         shell: bash
         run: |
           host=$(uname -m)
@@ -836,6 +868,8 @@ jobs:
     outputs:
       # 'true' once the release is published.
       public: ${{ steps.publish.outcome == 'success' }}
+      # 'true' when it is now the latest release, 'false' for a prerelease.
+      latest: ${{ steps.publish.outputs.latest }}
     steps:
       # The tag exists in the source repository (scripts/release.sh pushed
       # it before it started this run), so its history gives the changelog.
@@ -986,7 +1020,7 @@ jobs:
 
           ## Local voice (offline)
 
-          Cuewell includes whisper.cpp, so local voice needs no Python. The setup wizard downloads a speech model once (about 190 MB, or 60 MB for the smaller one). On Linux, local voice needs glibc 2.34 or newer (Ubuntu 22.04, Debian 12, Fedora 35 or later), and voice input needs `arecord` (alsa-utils) or `sox`; the .deb installs it.
+          Cuewell includes whisper.cpp, so voice runs on your computer. The voice model (about 190 MB) downloads once, by itself, during setup. On Linux, local voice needs glibc 2.34 or newer (Ubuntu 22.04, Debian 12, Fedora 35 or later), and voice input needs `arecord` (alsa-utils) or `sox`; the .deb installs it.
 
           See the [website](__SITE_URL__) for features, pricing and help.
 
@@ -1013,10 +1047,13 @@ jobs:
       # The stage jobs uploaded the installers to the draft release. Download
       # them with this job's GITHUB_TOKEN, with the release patterns (so a
       # SHA256SUMS.txt or anything else on the draft is left out), and check
-      # that each pattern matched and that only plain files arrived. The tag
-      # must have exactly one release here, the draft, so a release published
-      # meanwhile is never read or changed. The order below is the order on
-      # the release page.
+      # that each pattern matched and that only plain files arrived. Then
+      # check that every file the website and the release notes name is
+      # there for this version: the patterns alone pass with one Mac
+      # architecture missing, and the website would link to a missing file.
+      # The tag must have exactly one release here, the draft, so a release
+      # published meanwhile is never read or changed. The order below is the
+      # order on the release page.
       - name: Download the draft release's files
         shell: bash
         env:
@@ -1050,6 +1087,14 @@ jobs:
               exit 1
             fi
           done
+          version=${TAG#v}
+          for suffix in win-x64-setup.exe win-x64-portable.exe mac-arm64.dmg mac-x64.dmg mac-arm64.zip mac-x64.zip \
+                        linux-amd64.deb linux-x86_64.AppImage; do
+            if [ ! -f "release/Cuewell-$version-$suffix" ]; then
+              echo "::error::The draft release $TAG in $REPO has no Cuewell-$version-$suffix, so nothing is published"
+              exit 1
+            fi
+          done
           echo "--- Files selected for release ---"
           ls -la release/
 
@@ -1074,9 +1119,11 @@ jobs:
 
       # Publishes the draft in place, which creates the tag on main here, and
       # marks it latest: installed apps check this repository's latest
-      # release, and the website links to its files. Checked once more right
-      # before: `gh release edit` on a tag that also has a published release
-      # would change that one.
+      # release, and the website links to its files. A prerelease tag
+      # (v1.2.3-beta.1) is published as a prerelease and never marked latest,
+      # so neither offers it, and the latest output keeps the site job off.
+      # Checked once more right before: `gh release edit` on a tag that also
+      # has a published release would change that one.
       - name: Publish the draft release
         id: publish
         shell: bash
@@ -1093,6 +1140,24 @@ jobs:
             echo "::error::$GITHUB_REPOSITORY does not have exactly one release $TAG, a draft, so nothing is published"
             exit 1
           fi
+          if [[ $TAG == *-* ]]; then
+            gh release edit "$TAG" --repo "$GITHUB_REPOSITORY" --notes-file RELEASE_BODY.md --title "Cuewell $TAG" --draft=false --prerelease --latest=false
+            draft=$(gh api "repos/$GITHUB_REPOSITORY/releases/tags/$TAG" --jq .draft)
+            prerelease=$(gh api "repos/$GITHUB_REPOSITORY/releases/tags/$TAG" --jq .prerelease)
+            # Not found while every published release is a prerelease.
+            latest=$(gh api "repos/$GITHUB_REPOSITORY/releases/latest" --jq .tag_name 2> /dev/null) || latest=""
+            if [ "$draft" != "false" ] || [ "$prerelease" != "true" ]; then
+              echo "::error::Release $TAG in $GITHUB_REPOSITORY is not published as a prerelease after the edit"
+              exit 1
+            fi
+            if [ "$latest" = "$TAG" ]; then
+              echo "::error::Prerelease $TAG in $GITHUB_REPOSITORY is marked latest. Set the last release as the latest release there by hand."
+              exit 1
+            fi
+            echo "latest=false" >> "$GITHUB_OUTPUT"
+            echo "Published $TAG in $GITHUB_REPOSITORY as a prerelease; the latest release is still ${latest:-none}"
+            exit 0
+          fi
           gh release edit "$TAG" --repo "$GITHUB_REPOSITORY" --notes-file RELEASE_BODY.md --title "Cuewell $TAG" --draft=false --latest
           draft=$(gh api "repos/$GITHUB_REPOSITORY/releases/tags/$TAG" --jq .draft)
           latest=$(gh api "repos/$GITHUB_REPOSITORY/releases/latest" --jq .tag_name)
@@ -1104,6 +1169,7 @@ jobs:
             echo "::error::Release $TAG in $GITHUB_REPOSITORY is published, but the latest release is $latest"
             exit 1
           fi
+          echo "latest=true" >> "$GITHUB_OUTPUT"
           echo "Published $TAG in $GITHUB_REPOSITORY, marked latest"
 
       # The installers are published now, so this run's cache entries are no
@@ -1144,7 +1210,9 @@ jobs:
   site:
     name: Update website
     needs: release
-    if: needs.release.outputs.public == 'true'
+    # Not after a prerelease: it is never the latest release, so the website
+    # stays on the last one.
+    if: needs.release.outputs.public == 'true' && needs.release.outputs.latest == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
