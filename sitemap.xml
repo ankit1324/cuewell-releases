@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Every page search engines may list: those without a robots noindex tag
+     (test/website-seo.test.js checks it). -->
+<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
+  <url><loc>https://cuewell.chaudharyankit.in/</loc></url>
+  <url><loc>https://cuewell.chaudharyankit.in/contact/</loc></url>
+  <url><loc>https://cuewell.chaudharyankit.in/delivery/</loc></url>
+  <url><loc>https://cuewell.chaudharyankit.in/docs/</loc></url>
+  <url><loc>https://cuewell.chaudharyankit.in/docs/answers/</loc></url>
+  <url><loc>https://cuewell.chaudharyankit.in/docs/chat/</loc></url>
+  <url><loc>https://cuewell.chaudharyankit.in/docs/credits/</loc></url>
+  <url><loc>https://cuewell.chaudharyankit.in/docs/install/</loc></url>
+  <url><loc>https://cuewell.chaudharyankit.in/docs/interview-context/</loc></url>
+  <url><loc>https://cuewell.chaudharyankit.in/docs/privacy/</loc></url>
+  <url><loc>https://cuewell.chaudharyankit.in/docs/screenshot/</loc></url>
+  <url><loc>https://cuewell.chaudharyankit.in/docs/setup/</loc></url>
+  <url><loc>https://cuewell.chaudharyankit.in/docs/troubleshooting/</loc></url>
+  <url><loc>https://cuewell.chaudharyankit.in/docs/voice/</loc></url>
+  <url><loc>https://cuewell.chaudharyankit.in/docs/windows/</loc></url>
+  <url><loc>https://cuewell.chaudharyankit.in/privacy/</loc></url>
+  <url><loc>https://cuewell.chaudharyankit.in/refunds/</loc></url>
+  <url><loc>https://cuewell.chaudharyankit.in/shortcuts/</loc></url>
+  <url><loc>https://cuewell.chaudharyankit.in/terms/</loc></url>
+</urlset>

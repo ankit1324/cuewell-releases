@@ -1,0 +1,6 @@
+# Nothing is blocked: pages that should not be listed carry a noindex tag,
+# which a crawler must be able to read.
+User-agent: *
+Allow: /
+
+Sitemap: https://cuewell.chaudharyankit.in/sitemap.xml
