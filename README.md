@@ -2,7 +2,7 @@
 
 Downloads and the update feed for **Cuewell**, an AI interview practice and preparation app for macOS, Windows and Linux.
 
-**Website:** https://cuewell.chaudharyankit.in
+**Website:** https://cuewell.online
 **Latest version:** [Releases](https://github.com/ankit1324/cuewell-releases/releases/latest)
 **Status:** [![uptime](https://github.com/ankit1324/cuewell-releases/actions/workflows/uptime.yml/badge.svg)](https://github.com/ankit1324/cuewell-releases/actions/workflows/uptime.yml)
 
