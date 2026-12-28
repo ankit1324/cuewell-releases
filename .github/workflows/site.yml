@@ -1,7 +1,7 @@
 name: Website
 
 # Publishes the landing page in website/ of the private source repository
-# (https://cuewell.chaudharyankit.in/) from this repository's gh-pages
+# (https://cuewell.online/) from this repository's gh-pages
 # branch. The download links are set to this repository's latest release, so
 # they always name files the release has. Runs only by hand or from
 # scripts/publish-site.sh in ankit1324/cuewell, after a website/ change; a
@@ -39,7 +39,7 @@ jobs:
       cancel-in-progress: false
     env:
       RELEASES_REPO: ${{ github.repository }}
-      SITE_DOMAIN: cuewell.chaudharyankit.in
+      SITE_DOMAIN: cuewell.online
     steps:
       # Only the workflow on main publishes, so a stale or unreviewed copy on
       # another branch never pushes gh-pages.
