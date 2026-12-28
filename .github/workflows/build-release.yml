@@ -51,7 +51,7 @@ name: Build & Release
 #    here: leave a background process, change PATH or BASH_ENV, and write its
 #    cache entry any way it likes. This job's GITHUB_TOKEN is read-only, so it
 #    cannot push to main or touch a release. It saves its installers as the
-#    cache entry cuewell-release-<run id>-<mac|win|linux>, which needs no
+#    cache entry cuewell-release-<run id>-<mac|win>, which needs no
 #    token permission (the runner has its own cache token). SOURCE_TOKEN is
 #    given to its checkout step only, a plain `git fetch` with no post step,
 #    but code from a dependency can reach a job's secrets in other ways (the
@@ -258,18 +258,6 @@ jobs:
             artifact_glob: |
               dist/Cuewell-*-win-*-setup.exe
               dist/Cuewell-*-win-*-portable.exe
-          - name: Linux
-            # 22.04, not ubuntu-latest: the libgomp.so.1 bundled with
-            # whisper-server is copied from the runner. 24.04's needs glibc
-            # 2.38, which would stop voice working on Ubuntu 22.04 and Debian
-            # 12; 22.04's needs no more than whisper.cpp itself (2.34). The
-            # fetch script refuses a libgomp that raises the glibc floor.
-            os: ubuntu-22.04
-            script: linux
-            whisper_platform: linux
-            artifact_glob: |
-              dist/Cuewell-*-linux-*.AppImage
-              dist/Cuewell-*-linux-*.deb
 
     steps:
       # Secrets cannot be tested in `if:`; this reads only whether it is set.
@@ -366,11 +354,10 @@ jobs:
           fi
 
       # --require-runtime: fail instead of shipping a Windows build without the
-      # Visual C++ runtime DLLs or a Linux build without libgomp. --force:
-      # every run publishes a release, so nothing is restored from a cache:
-      # macOS builds whisper-server from the pinned source tarball, and the
-      # Windows and Linux assets are re-checked against the SHA-256 pinned in
-      # the script.
+      # Visual C++ runtime DLLs. --force: every run publishes a release, so
+      # nothing is restored from a cache: macOS builds whisper-server from the
+      # pinned source tarball, and the Windows assets are re-checked against
+      # the SHA-256 pinned in the script.
       - name: Fetch whisper.cpp
         shell: bash
         run: node scripts/fetch-whisper-cpp.js --platform ${{ matrix.whisper_platform }} --all-arches --require-runtime --force
@@ -646,32 +633,6 @@ jobs:
           grep -qi 'usage' whisper-help.txt || { cat whisper-help.txt; echo "::error::whisper-server.exe --help failed"; exit 1; }
           rm -f whisper-help.txt
 
-      - name: Verify bundled whisper-server (Linux)
-        if: matrix.whisper_platform == 'linux'
-        shell: bash
-        run: |
-          dir="$PWD/dist/linux-unpacked/resources/whisper"
-          [ -x "$dir/whisper-server" ] || { echo "::error::Missing $dir/whisper-server"; exit 1; }
-          [ -f "$dir/libgomp.so.1" ] || { echo "::error::Missing $dir/libgomp.so.1"; exit 1; }
-          LD_LIBRARY_PATH="$dir" "$dir/whisper-server" --help > whisper-help.txt 2>&1
-          grep -qi 'usage' whisper-help.txt || { cat whisper-help.txt; echo "::error::whisper-server --help failed"; exit 1; }
-          # The CPU backend must load the bundled libgomp, not the runner's.
-          gomp=$(ldd "$dir/libggml-cpu-x64.so" | grep libgomp || true)
-          echo "$gomp"
-          case "$gomp" in
-            *"=> $dir/libgomp.so.1 "*) ;;
-            *) echo "::error::libggml-cpu does not load the bundled libgomp"; exit 1 ;;
-          esac
-          # A clean Ubuntu 22.04 (no libgomp1, no build tools) must run it too.
-          docker run --rm -v "$dir":/w:ro ubuntu:22.04 \
-            sh -c 'LD_LIBRARY_PATH=/w /w/whisper-server --help' > whisper-help.txt 2>&1
-          grep -qi 'usage' whisper-help.txt || { cat whisper-help.txt; echo "::error::whisper-server does not run on a clean Ubuntu 22.04"; exit 1; }
-          for deb in dist/Cuewell-*-linux-*.deb; do
-            dpkg-deb -c "$deb" | grep -E '^-rwx.*/resources/whisper/whisper-server$' \
-              || { echo "::error::$deb has no executable whisper-server"; exit 1; }
-          done
-          rm -f whisper-help.txt
-
       # Copies this OS's release files into release-out/ (flat), which the
       # next step saves to the cache. Every pattern in artifact_glob must
       # match, so a build that made only some of its files fails here, before
@@ -739,7 +700,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        script: [mac, win, linux]
+        script: [mac, win]
     steps:
       # The path and key must be exactly those of the build's save step, or
       # the cache version differs and nothing is found; enableCrossOsArchive
@@ -775,7 +736,6 @@ jobs:
           case "$SCRIPT" in
             mac) patterns=('*.dmg' '*.zip') ;;
             win) patterns=('*-setup.exe' '*-portable.exe') ;;
-            linux) patterns=('*.deb' '*.AppImage') ;;
             *) echo "::error::Unknown build $SCRIPT"; exit 1 ;;
           esac
           dir=release-out
@@ -791,7 +751,7 @@ jobs:
             echo "::error::$dir holds a hard link, so nothing is uploaded"
             exit 1
           fi
-          name_re='^Cuewell-[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?-(mac|win|linux)-[A-Za-z0-9_.-]+$'
+          name_re='^Cuewell-[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?-(mac|win)-[A-Za-z0-9_.-]+$'
           counts=(0 0)
           while IFS= read -r -d '' path; do
             name=${path#"$dir"/}
@@ -800,8 +760,8 @@ jobs:
               exit 1
             fi
             case "$SCRIPT:$name" in
-              mac:*.dmg | win:*-setup.exe | linux:*.deb) counts[0]=$((counts[0] + 1)) ;;
-              mac:*.zip | win:*-portable.exe | linux:*.AppImage) counts[1]=$((counts[1] + 1)) ;;
+              mac:*.dmg | win:*-setup.exe) counts[0]=$((counts[0] + 1)) ;;
+              mac:*.zip | win:*-portable.exe) counts[1]=$((counts[1] + 1)) ;;
               *)
                 printf '::error::%q is not one of the %s installers, so nothing is uploaded\n' "$name" "$SCRIPT"
                 exit 1 ;;
@@ -1005,14 +965,11 @@ jobs:
           | **Windows** | `Cuewell-*-win-x64-portable.exe` | Runs without installing. |
           | **macOS 13 or later, Apple silicon** | `Cuewell-*-mac-arm64.dmg` | Drag Cuewell to Applications. |
           | **macOS 13 or later, Intel** | `Cuewell-*-mac-x64.dmg` | Drag Cuewell to Applications. |
-          | **Debian, Ubuntu** | `Cuewell-*-linux-amd64.deb` | `sudo apt install ./Cuewell-*-linux-amd64.deb` |
-          | **Other Linux (64-bit)** | `Cuewell-*-linux-x86_64.AppImage` | `chmod +x` the file, then run it. |
 
           These builds are **not notarized by Apple or signed with a Windows certificate**:
 
           - **Windows:** SmartScreen shows "Windows protected your PC". Choose **More info**, then **Run anyway**.
           - **macOS:** the first launch is blocked. Open **System Settings > Privacy & Security**, scroll down and choose **Open Anyway** for Cuewell. If macOS says the app is damaged, run `xattr -dr com.apple.quarantine /Applications/Cuewell.app` in Terminal. If screenshots fail after an update, Cuewell shows how to allow Screen Recording again.
-          - **Linux:** privacy mode (hiding the windows from screen sharing) is not available.
 
           ## First run
 
@@ -1020,7 +977,7 @@ jobs:
 
           ## Local voice (offline)
 
-          Cuewell includes whisper.cpp, so voice runs on your computer. The voice model (about 190 MB) downloads once, by itself, during setup. On Linux, local voice needs glibc 2.34 or newer (Ubuntu 22.04, Debian 12, Fedora 35 or later), and voice input needs `arecord` (alsa-utils) or `sox`; the .deb installs it.
+          Cuewell includes whisper.cpp, so voice runs on your computer. The voice model (about 190 MB) downloads once, by itself, during setup.
 
           See the [website](__SITE_URL__) for features, pricing and help.
 
@@ -1072,8 +1029,7 @@ jobs:
           fi
           mkdir -p release
           patterns=('Cuewell-*-win-*-setup.exe' 'Cuewell-*-win-*-portable.exe'
-                    'Cuewell-*-mac-*.dmg' 'Cuewell-*-mac-*.zip'
-                    'Cuewell-*-linux-*.deb' 'Cuewell-*-linux-*.AppImage')
+                    'Cuewell-*-mac-*.dmg' 'Cuewell-*-mac-*.zip')
           args=()
           for pattern in "${patterns[@]}"; do args+=(--pattern "$pattern"); done
           gh release download "$TAG" --repo "$REPO" --dir release --clobber "${args[@]}"
@@ -1088,8 +1044,7 @@ jobs:
             fi
           done
           version=${TAG#v}
-          for suffix in win-x64-setup.exe win-x64-portable.exe mac-arm64.dmg mac-x64.dmg mac-arm64.zip mac-x64.zip \
-                        linux-amd64.deb linux-x86_64.AppImage; do
+          for suffix in win-x64-setup.exe win-x64-portable.exe mac-arm64.dmg mac-x64.dmg mac-arm64.zip mac-x64.zip; do
             if [ ! -f "release/Cuewell-$version-$suffix" ]; then
               echo "::error::The draft release $TAG in $REPO has no Cuewell-$version-$suffix, so nothing is published"
               exit 1
@@ -1191,7 +1146,7 @@ jobs:
             exit 1
           fi
           failed=0
-          for script in mac win linux; do
+          for script in mac win; do
             key="cuewell-release-$RUN_ID-$script"
             if gh cache delete "$key" --repo "$REPO"; then
               echo "Deleted the cache entry $key"
