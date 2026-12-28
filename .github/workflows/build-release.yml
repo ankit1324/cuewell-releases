@@ -915,7 +915,7 @@ jobs:
           # the commit-list fallback).
           SOURCE_REPO: ankit1324/cuewell
           RELEASES_REPO: ${{ github.repository }}
-          SITE_URL: https://cuewell.chaudharyankit.in/
+          SITE_URL: https://cuewell.online/
         run: |
           CURRENT_TAG="${TAG}"
           REPO_URL="https://github.com/${SOURCE_REPO}"
@@ -1225,7 +1225,7 @@ jobs:
       cancel-in-progress: false
     env:
       RELEASES_REPO: ${{ github.repository }}
-      SITE_DOMAIN: cuewell.chaudharyankit.in
+      SITE_DOMAIN: cuewell.online
     steps:
       # The site always comes from the source repository's default branch.
       - name: Checkout source
