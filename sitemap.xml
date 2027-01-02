@@ -1,0 +1,32 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Every page search engines may list: those without a robots noindex tag
+     (test/website-seo.test.js checks it). -->
+<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
+  <url><loc>https://cuewell.online/</loc></url>
+  <url><loc>https://cuewell.online/contact/</loc></url>
+  <url><loc>https://cuewell.online/delivery/</loc></url>
+  <url><loc>https://cuewell.online/docs/</loc></url>
+  <url><loc>https://cuewell.online/docs/answers/</loc></url>
+  <url><loc>https://cuewell.online/docs/chat/</loc></url>
+  <url><loc>https://cuewell.online/docs/credits/</loc></url>
+  <url><loc>https://cuewell.online/docs/install/</loc></url>
+  <url><loc>https://cuewell.online/docs/interview-context/</loc></url>
+  <url><loc>https://cuewell.online/docs/privacy/</loc></url>
+  <url><loc>https://cuewell.online/docs/screenshot/</loc></url>
+  <url><loc>https://cuewell.online/docs/setup/</loc></url>
+  <url><loc>https://cuewell.online/docs/troubleshooting/</loc></url>
+  <url><loc>https://cuewell.online/docs/voice/</loc></url>
+  <url><loc>https://cuewell.online/docs/windows/</loc></url>
+  <url><loc>https://cuewell.online/privacy/</loc></url>
+  <url><loc>https://cuewell.online/refunds/</loc></url>
+  <url><loc>https://cuewell.online/shortcuts/</loc></url>
+  <url><loc>https://cuewell.online/terms/</loc></url>
+  <url><loc>https://cuewell.online/guides/</loc></url>
+  <url><loc>https://cuewell.online/guides/tell-me-about-yourself-fresher/</loc></url>
+  <url><loc>https://cuewell.online/guides/career-gap-interview-answer/</loc></url>
+  <url><loc>https://cuewell.online/guides/why-leave-current-company/</loc></url>
+  <url><loc>https://cuewell.online/guides/expected-ctc-answer/</loc></url>
+  <url><loc>https://cuewell.online/guides/ai-interview-assistant-india/</loc></url>
+  <url><loc>https://cuewell.online/guides/chiku-ai-alternative/</loc></url>
+  <url><loc>https://cuewell.online/guides/parakeet-ai-alternative/</loc></url>
+</urlset>
